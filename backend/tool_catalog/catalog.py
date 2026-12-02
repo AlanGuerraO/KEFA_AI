@@ -35,7 +35,10 @@ def _tool(name, description, category, parameters, required_permissions,
 TOOL_CATALOG = [
     _tool(
         "calendar.create_event",
-        "Crea un evento en Google Calendar.",
+        ("Crea un evento en Google Calendar para reservar tiempo: citas, reuniones o "
+         "actividades que el usuario pide agendar. Requiere inicio y fin. "
+         "No usar para pendientes con fecha de vencimiento. Si el destino es ambiguo, "
+         "pregunta si quiere una tarea o un evento antes de proponer una herramienta."),
         "calendar",
         {
             "title": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -88,7 +91,10 @@ TOOL_CATALOG = [
     ),
     _tool(
         "tasks.create",
-        "Crea una tarea en Google Tasks.",
+        ("Crea una tarea en Google Tasks para un pendiente por completar, como comprar, "
+         "estudiar o entregar un proyecto. La fecha de vencimiento es opcional. "
+         "Una fecha u hora no convierte un pendiente en evento. No usar para reservar "
+         "tiempo en el calendario ni prometer una alarma a una hora exacta."),
         "tasks",
         {
             "title": {"type": "string", "minLength": 1, "maxLength": 500},
