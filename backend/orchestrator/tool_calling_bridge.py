@@ -108,8 +108,9 @@ class ToolCallingBridge:
                     "decision": OrchestratorDecision(
                         decision=decision_type,
                         tool_name=resultado.get("tool"),
-                        reason=resultado.get(
-                            "message", "Error de Tool Calling."
+                        reason=(
+                            solicitud.message if code == "ConfirmationRequiredError"
+                            else resultado.get("message", "Error de Tool Calling.")
                         ),
                     ),
                     "status": "not_prepared",
