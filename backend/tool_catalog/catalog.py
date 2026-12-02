@@ -133,6 +133,30 @@ TOOL_CATALOG = [
         True,
     ),
     _tool(
+        "gmail.list_emails", "Lista correos recientes del usuario.", "gmail",
+        {}, {"required_parameters": [], "permissions": ["gmail:read"]}, "low",
+    ),
+    _tool(
+        "gmail.search_emails", "Busca correos usando una consulta de Gmail.", "gmail",
+        {"query": {"type": "string", "minLength": 1, "maxLength": 500}},
+        {"required_parameters": ["query"], "permissions": ["gmail:read"]}, "low",
+    ),
+    _tool(
+        "gmail.read_email", "Lee un correo por su ID real, nunca inventado.", "gmail",
+        {"message_id": {"type": "string", "minLength": 1, "maxLength": 200}},
+        {"required_parameters": ["message_id"], "permissions": ["gmail:read"]}, "low",
+    ),
+    _tool(
+        "gmail.send_email", "Propone enviar un correo a un destinatario; requiere confirmación.", "gmail",
+        {
+            "to": {"type": "string", "minLength": 1, "maxLength": 254},
+            "subject": {"type": "string", "minLength": 1, "maxLength": 200},
+            "body": {"type": "string", "minLength": 1, "maxLength": 10000},
+        },
+        {"required_parameters": ["to", "subject", "body"], "permissions": ["gmail:send"]},
+        "high", True,
+    ),
+    _tool(
         "notion.create_page",
         "Crea una página en Notion.",
         "notion",
