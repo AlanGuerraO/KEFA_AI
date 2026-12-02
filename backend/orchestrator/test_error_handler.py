@@ -64,6 +64,19 @@ class TestErrorHandler(unittest.TestCase):
         self.assertEqual(error.code, "INTERNAL_ERROR")
         self.assertNotIn("Dato privado", error.message)
 
+    def test_public_gemini_messages(self):
+        for status, expected in [(401, "autenticación"), (429, "Cuota"),
+                                 (403, "autorizó"), (404, "modelo"),
+                                 (400, "solicitud"), (None, "respuesta"),
+                                 (503, "respuesta")]:
+            with self.subTest(status=status):
+                self.assertIn(expected, ErrorHandler.gemini_public_message(status))
+
+    def test_uncertain_execution_message(self):
+        message = ErrorHandler.uncertain_execution_message()
+        self.assertIn("No se pudo confirmar", message)
+        self.assertIn("antes de reintentar", message)
+
     def test_convertir_a_diccionario(self):
         error = ErrorHandler.create(
             "INVALID_INPUT",

@@ -106,3 +106,27 @@ class KEFA183EndpointTests(SimpleTestCase):
     def test_bad_execute_type(self, bridge):
         self.assertEqual(self.post({'mensaje': 'Crea tarea', 'ejecutar': 'true'}).status_code, 400)
         bridge.assert_not_called()
+
+    @patch('ai_api.views.dispatch_prepared_call')
+    @patch('ai_api.views.is_dispatch_enabled', return_value=True)
+    @patch('ai_api.views.ToolCallingBridge')
+    def test_uncertain_dispatch_does_not_report_success(self, bridge, enabled, sender):
+        bridge.return_value.procesar.return_value = [{
+            'decision': OrchestratorDecision(DecisionType.EXECUTE, 'tasks.create'),
+            'status': 'prepared', 'payload': {'tool': 'tasks.create'},
+        }]
+        for result in (None, {}, {'status': 'failed', 'http_status': 200},
+                       {'status': 'accepted', 'http_status': 500}):
+            with self.subTest(result=result):
+                sender.reset_mock()
+                sender.return_value = result
+                response = self.post({'mensaje': 'Crea tarea', 'ejecutar': True})
+                self.assertEqual(response.status_code, 502)
+                self.assertIn('antes de reintentar', response.data['error'])
+                sender.assert_called_once()
+        sender.reset_mock()
+        sender.side_effect = TimeoutError('private-data')
+        response = self.post({'mensaje': 'Crea tarea', 'ejecutar': True})
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn('private-data', response.data['error'])
+        sender.assert_called_once()

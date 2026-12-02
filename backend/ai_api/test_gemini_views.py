@@ -56,3 +56,17 @@ class TestGeminiAPIView(SimpleTestCase):
         response = self.post({'mensaje': 'Hola'})
         self.assertEqual(response.status_code, 502)
         self.assertNotIn('sk-', response.data['error'])
+
+    @patch('ai_api.views.ToolCallingBridge')
+    def test_provider_error_does_not_expose_secret(self, bridge):
+        bridge.return_value.procesar.side_effect = GeminiAPIError('secret-token-123', 401)
+        response = self.post({'mensaje': 'Hola'})
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn('secret-token-123', response.data['error'])
+
+    @patch('ai_api.views.ToolCallingBridge')
+    def test_constructor_error_is_controlled(self, bridge):
+        bridge.side_effect = ValueError('GEMINI_API_KEY=secret-token-123')
+        response = self.post({'mensaje': 'Hola'})
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('secret-token-123', response.data['error'])

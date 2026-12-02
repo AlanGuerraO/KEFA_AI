@@ -80,3 +80,19 @@ class ErrorHandler:
             "message": error.message,
             "details": error.details or {},
         }
+
+    @staticmethod
+    def gemini_public_message(http_status: Optional[int]) -> str:
+        """No devolver mensajes arbitrarios del proveedor ni credenciales."""
+        return {
+            400: "Gemini rechazó la solicitud. Revisa la instrucción.",
+            401: "La autenticación de Gemini no es válida.",
+            403: "Gemini no autorizó la operación.",
+            404: "El modelo de Gemini no está disponible.",
+            429: "Cuota de Gemini agotada. Intenta más tarde.",
+        }.get(http_status, "No se pudo obtener una respuesta de Gemini. Intenta más tarde.")
+
+    @staticmethod
+    def uncertain_execution_message() -> str:
+        return ("No se pudo confirmar la recepción por n8n. "
+                "Verifica si la acción se realizó antes de reintentar.")
