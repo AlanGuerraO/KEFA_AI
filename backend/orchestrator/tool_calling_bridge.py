@@ -21,6 +21,18 @@ class ToolCallingBridge:
 
     
    
+    def responder_con_contexto(self, mensaje, *, history, user_id, conversation_id):
+        """Entrada de consulta para un historial autorizado por el backend.
+
+        No llama a Tool Calling ni crea solicitudes de confirmación.
+        """
+        from orchestrator.conversational_memory import ConversationalMemory
+
+        return ConversationalMemory().respond(
+            mensaje, history=history, user_id=user_id,
+            conversation_id=conversation_id,
+        )
+
     def procesar(
         self,
         mensaje,
