@@ -7,6 +7,7 @@ from orchestrator.decision_flow import (
     OrchestratorDecision,
 )
 
+from orchestrator.missing_parameters import clarification_for
 from orchestrator.confirmation_request import create_confirmation_request
 from orchestrator.confirmation_store import confirmation_store
 
@@ -45,6 +46,23 @@ class ToolCallingBridge:
             granted_permissions=granted_permissions,
             confirmed=confirmed,
         )
+
+        # Do not prepare any action or confirmation when clarification is needed.
+        questions = []
+        for resultado in resultados:
+            if resultado.get("type") == "error" and resultado.get("code") == "ValidationError":
+                question = clarification_for(
+                    resultado.get("tool"), resultado.get("parameters"), granted_permissions
+                )
+                if question and question not in questions:
+                    questions.append(question)
+        if questions:
+            message = " ".join(questions)
+            return [{
+                "decision": OrchestratorDecision(decision=DecisionType.RESPOND, reason=message),
+                "status": "response",
+                "message": message,
+            }]
 
         decisiones = []
 
