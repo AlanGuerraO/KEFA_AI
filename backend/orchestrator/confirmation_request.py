@@ -1,6 +1,8 @@
 
 """KEFA-017: generación de solicitudes de confirmación."""
 
+from copy import deepcopy
+import json
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -36,10 +38,11 @@ def create_confirmation_request(
     return ConfirmationRequest(
         request_id=str(uuid4()),
         tool_name=tool_name,
-        parameters=parameters.copy(),
+        parameters=deepcopy(parameters),
         risk_level=assessment.risk_level,
         message=(
-            f"La herramienta '{tool_name}' realizará una acción "
-            "sensible. ¿Deseas confirmar esta operación?"
+            f"Acción sensible: {tool_name}. "
+            f"Parámetros: {json.dumps(parameters, ensure_ascii=False, sort_keys=True)}. "
+            "¿Deseas confirmar esta operación?"
         ),
     )
