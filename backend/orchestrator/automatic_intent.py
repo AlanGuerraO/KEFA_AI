@@ -33,25 +33,53 @@ def normalize_text(message):
     return "".join(char for char in text if not unicodedata.combining(char)).strip(" \t\r\n¿?¡!")
 
 
-def allows_automatic_creation(message, tool_name):
-    """Exige intención explícita y evita invertir Tasks y Calendar.
+# Los verbos de correo se reconocen sin autorizar su ejecución.
+_MAIL = re.compile(r"\b(?:correo(?:s)?|email(?:s)?|e-mail(?:s)?|gmail)\b")
+_MAIL_REQUEST = re.compile(
+    r"^(?:(?:hola|oye|hey|kefa|por favor|favor de|buenas|asistente)[,\s]+)*"
+    r"(?:(?:me\s+)?(?:puedes|podrias|quiero|necesito|quisiera)\s+(?:que\s+)?(?:me\s+)?)?"
+    r"(?:busca(?:r)?|lee|leer|lista(?:r)?|muestra|revisa(?:r)?|envia(?:r)?|manda(?:r)?)\b"
+)
+_TASK_VERB = re.compile(r"^recuerda(?:me|r)?\b")
+_EVENT_VERB = re.compile(r"^(?:agenda(?:me|r)?|agendes|programa(?:me|r)?|programes)\b")
+_NEGATION = re.compile(r"\b(?:no|nunca|jamas)\s+(?:me\s+)?(?:crea\w*|crees|agenda\w*|programa\w*|recuerda\w*|envia\w*|anota\w*)\b")
+_EXPLANATION = re.compile(r"\b(?:como|por que)\s+(?:puedo|podria|debo|se puede|crear|hacer|funciona)\b")
 
-    Frases descriptivas («tengo una tarea», «mañana estudio») o preguntas
-    explicativas nunca deben producir efectos secundarios automáticamente.
+
+def classify_intent(message):
+    """Clasificación conservadora para verificar la propuesta del modelo.
+
+    No es una autorización ni sustituye la validación de parámetros.
     """
-    if tool_name not in {"tasks.create", "calendar.create_event"}:
-        return False
-    if not isinstance(message, str):
-        return False
+    if not isinstance(message, str) or not message.strip():
+        return "ambiguous"
     text = normalize_text(message)
-    if _QUESTION_ABOUT.match(text) or not _REQUEST.match(text):
-        return False
+    if _QUESTION_ABOUT.match(text) or _EXPLANATION.search(text):
+        return "conversation"
+    if _NEGATION.search(text):
+        return "ambiguous"
+    if _MAIL_REQUEST.match(text) and _MAIL.search(text):
+        return "email"
+    request = _REQUEST.match(text)
+    if not request:
+        return "conversation"
     task_hint = bool(_TASK.search(text))
     calendar_hint = bool(_CALENDAR.search(text))
-    if task_hint and not calendar_hint and tool_name != "tasks.create":
-        return False
-    if calendar_hint and not task_hint and tool_name != "calendar.create_event":
-        return False
     if task_hint and calendar_hint:
-        return False  # Solicitud con dos destinos explícitos: pedir aclaración.
-    return True
+        return "ambiguous"
+    # Un correo en una tarea puede ser su contenido, no otra acción.
+    verb = re.search(_CREATE + r"\b$", request.group())
+    verb = verb.group() if verb else ""
+    if _TASK_VERB.match(verb):
+        return "task"
+    if task_hint:
+        return "task" if not _EVENT_VERB.match(verb) else "ambiguous"
+    if calendar_hint or _EVENT_VERB.match(verb):
+        return "event"
+    return "ambiguous"
+
+
+def allows_automatic_creation(message, tool_name):
+    """Solo permite una creación cuya categoría coincide con la orden."""
+    expected = {"tasks.create": "task", "calendar.create_event": "event"}
+    return tool_name in expected and classify_intent(message) == expected[tool_name]
