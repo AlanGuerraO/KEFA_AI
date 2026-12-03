@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from config.gemini_client import GeminiAPIError
 from orchestrator.tool_calling_bridge import ToolCallingBridge
 from orchestrator.decision_flow import DecisionType
+from orchestrator.error_handler import ErrorHandler
 from orchestrator.n8n_dispatch import (
     is_dispatch_enabled, dispatch_prepared_call,
     DispatchRejectedError, DispatchDisabledError,
@@ -46,10 +47,9 @@ def tool_calling(request):
         )
     # No bloquear las preguntas si n8n está deshabilitado: pueden responderse
     # sin efectos externos. La bandera se verifica antes de cualquier despacho.
-    bridge = ToolCallingBridge()
-    granted_permissions = get_kefa_permissions(request.user)
-
     try:
+        bridge = ToolCallingBridge()
+        granted_permissions = get_kefa_permissions(request.user)
         decisiones = bridge.procesar(
             mensaje,
             granted_permissions=granted_permissions,
@@ -57,9 +57,9 @@ def tool_calling(request):
             user_id=str(request.user.pk),
         )
     except GeminiAPIError as exc:
-        logger.warning("Fallo en Gemini (HTTP %s): %s", exc.http_status, str(exc))
+        logger.warning("Fallo en Gemini (HTTP %s)", exc.http_status)
         return Response(
-            {"error": str(exc)},
+            {"error": ErrorHandler.gemini_public_message(exc.http_status)},
             status=(status.HTTP_429_TOO_MANY_REQUESTS if exc.http_status == 429
                     else status.HTTP_502_BAD_GATEWAY),
         )
@@ -67,7 +67,7 @@ def tool_calling(request):
         # Error conocido de configuración: mostrar solo diagnóstico inocuo.
         if "GEMINI_API_KEY" in str(exc) or "ANTHROPIC_API_KEY" in str(exc):
             logger.warning("Proveedor LLM sin clave configurada.")
-            return Response({"error": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return Response({"error": "El proveedor de IA no está configurado correctamente."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         logger.exception("Error de validación del orquestador para el usuario %s", request.user.pk)
         return Response({"error": "No se pudo procesar la instrucción."}, status=status.HTTP_502_BAD_GATEWAY)
     except Exception:
@@ -152,7 +152,22 @@ def tool_calling(request):
         # Puede existir incertidumbre sobre la recepción ante cortes de red.
         # No reintentar automáticamente para evitar operaciones duplicadas.
         return Response(
-            {"error": "No se pudo confirmar la recepción por n8n. Verifica antes de reintentar."},
+            {"error": ErrorHandler.uncertain_execution_message()},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+
+    except Exception:
+        logger.error("Error inesperado durante el despacho a n8n.")
+        return Response(
+            {"error": ErrorHandler.uncertain_execution_message()},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+
+    if (not isinstance(entrega, dict) or entrega.get("status") != "accepted"
+            or type(entrega.get("http_status")) is not int
+            or not 200 <= entrega["http_status"] < 300):
+        return Response(
+            {"error": ErrorHandler.uncertain_execution_message()},
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
