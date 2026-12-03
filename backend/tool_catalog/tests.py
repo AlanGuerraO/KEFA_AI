@@ -13,7 +13,7 @@ from .validation import validate_tool_call
 class ToolCatalogTests(SimpleTestCase):
     def test_catalog_contains_initial_tools(self):
         tools = list_tools()
-        self.assertEqual(len(tools), 11)
+        self.assertEqual(len(tools), 15)
         self.assertIsNotNone(get_tool("calendar.create_event"))
         self.assertIsNotNone(get_tool("notion.search"))
 
