@@ -1,0 +1,632 @@
+{
+  "name": "KEFA AI - Gmail",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kefa-gmail",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        16,
+        0
+      ],
+      "id": "136d2a9d-e636-47e2-80cf-8d3f0f1ec936",
+      "name": "Webhook",
+      "webhookId": "5ffb44d0-a2bd-468c-abfc-52f55293543c"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $input.first().json.body;\n\nfunction reject(message, status = 400) {\n  return [{\n    json: {\n      valid: false,\n      status_code: status,\n      error: message\n    }\n  }];\n}\n\nfunction isObject(value) {\n  return value !== null &&\n    typeof value === 'object' &&\n    !Array.isArray(value);\n}\n\nfunction validString(value, maxLength) {\n  return typeof value === 'string' &&\n    value.trim().length > 0 &&\n    value.length <= maxLength;\n}\n\nif (!isObject(input)) {\n  return reject('Solicitud invalida.');\n}\n\nconst tool = input.tool;\nconst parameters = input.parameters;\n\nconst allowedTools = [\n  'gmail.list_emails',\n  'gmail.search_emails',\n  'gmail.read_email',\n  'gmail.send_email'\n];\n\nif (!allowedTools.includes(tool)) {\n  return reject('Herramienta no permitida.');\n}\n\nif (!isObject(parameters)) {\n  return reject('Parametros invalidos.');\n}\n\nconst expectedParameters = {\n  'gmail.list_emails': [],\n  'gmail.search_emails': ['query'],\n  'gmail.read_email': ['message_id'],\n  'gmail.send_email': ['to', 'subject', 'body']\n};\n\nconst expected = expectedParameters[tool];\nconst received = Object.keys(parameters);\n\nif (\n  received.length !== expected.length ||\n  !expected.every(key =>\n    Object.prototype.hasOwnProperty.call(parameters, key)\n  )\n) {\n  return reject('Parametros faltantes o no permitidos.');\n}\n\nswitch (tool) {\n  case 'gmail.list_emails':\n    break;\n\n  case 'gmail.search_emails':\n    if (!validString(parameters.query, 500)) {\n      return reject('Consulta de busqueda invalida.');\n    }\n    break;\n\n  case 'gmail.read_email':\n    if (!validString(parameters.message_id, 200)) {\n      return reject('ID de correo invalido.');\n    }\n    break;\n\n  case 'gmail.send_email':\n    if (\n      !validString(parameters.to, 254) ||\n      !validString(parameters.subject, 200) ||\n      !validString(parameters.body, 10000)\n    ) {\n      return reject('Parametros de envio invalidos.');\n    }\n\n    if (\n      !/^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[^\\s@,;<>]+$/.test(parameters.to) ||\n      /[\\r\\n]/.test(parameters.subject)\n    ) {\n      return reject('Destinatario o asunto invalido.');\n    }\n\n    // Bloqueado hasta implementar la confirmacion segura.\n    return reject(\n      'El envio requiere un flujo de confirmacion autorizado.',\n      403\n    );\n}\n\nreturn [{\n  json: {\n    valid: true,\n    tool: tool,\n    parameters: parameters\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "810bb4cf-0ad8-4025-b938-7a2eefc44f5a",
+      "name": "Validate Gmail Request"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "66af9a50-e22f-45e5-906b-75c1d95c122d",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        0
+      ],
+      "id": "58b40fb2-3be1-44e4-9797-2f46a3c1b140",
+      "name": "Is Valid Request"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.error } }}",
+        "options": {
+          "responseCode": "={{ Number($json.status_code) }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        624,
+        128
+      ],
+      "id": "2cb3be07-da17-4c2a-8b09-5620f61c90f9",
+      "name": "Respond Error"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.tool }}",
+                    "rightValue": "gmail.list_emails",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "13f32392-eb43-4e73-84d3-bc4e11db6312"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "List Emails"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "6e4415cb-fb0b-44b8-b6f0-991ae48b40b1",
+                    "leftValue": "={{ $json.tool }}",
+                    "rightValue": "gmail.search_emails",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Search Emails"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "6b1624d1-19ea-41d2-a16c-f1bafdae56bc",
+                    "leftValue": "={{ $json.tool }}",
+                    "rightValue": "gmail.read_email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Read Email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "213a7d4d-d653-405d-b2c7-fa2126a938e4",
+                    "leftValue": "={{ $json.tool }}",
+                    "rightValue": "gmail.send_email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Send Email"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        608,
+        -304
+      ],
+      "id": "58e5eb28-15db-414a-b34d-036513570292",
+      "name": "Route Gmail Tool"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"ok\": false,\n  \"error\": \"Herramienta de Gmail no admitida.\"\n}\n",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        144
+      ],
+      "id": "ab321812-1ae3-448a-9696-4ec1a1138e71",
+      "name": "Respond Unknown Tool"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 10,
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -560
+      ],
+      "id": "f28be3b2-7fb1-4002-86d3-99b8a49c1b39",
+      "name": "List Emails",
+      "webhookId": "2bd03e8b-d2ce-461c-9475-c8f75e3f8b66",
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 10,
+        "filters": {
+          "q": "={{ $json.parameters.query }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -384
+      ],
+      "id": "9766d81d-35b9-499b-87a0-432bf60a6d65",
+      "name": "Search Emails",
+      "webhookId": "1f9199d5-a6ff-4f0f-9d5e-d9283093a129",
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "messageId": "={{ $json.parameters.message_id }}\n",
+        "simple": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -192
+      ],
+      "id": "8323976f-ab94-443a-94f4-e0d536485ae0",
+      "name": "Read Email",
+      "webhookId": "51dfd861-34dd-4a04-957f-0626fd718db0",
+      "alwaysOutputData": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status_code }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        -480
+      ],
+      "id": "541caea9-e265-4342-9cfd-7a815d6c2d12",
+      "name": "Respond Email List"
+    },
+    {
+      "parameters": {
+        "jsCode": "const email = $input.first()?.json ?? {};\n\nif (typeof email.id !== 'string' || !email.id.trim()) {\n  return [{\n    json: {\n      ok: false,\n      status_code: 502,\n      error: 'Gmail no devolvio un correo valido.'\n    }\n  }];\n}\n\nfunction getHeader(name) {\n  const key = name.toLowerCase();\n\n  const headers = email.payload?.headers ?? [];\n\n  if (Array.isArray(headers)) {\n    const found = headers.find(\n      h => h.name?.toLowerCase() === key\n    );\n\n    if (typeof found?.value === 'string') {\n      return found.value;\n    }\n  }\n\n  const directHeaders = email.headers ?? {};\n\n  const value = Object.entries(directHeaders).find(\n    ([header]) => header.toLowerCase() === key\n  )?.[1];\n\n  if (typeof value === 'string') {\n    return value.replace(\n      new RegExp('^' + name + ':\\\\s*', 'i'),\n      ''\n    ).trim();\n  }\n\n  return '';\n}\n\nfunction normalizeAddress(value, fallback = '') {\n  if (typeof value === 'string') {\n    return value.trim() || fallback;\n  }\n\n  if (typeof value?.text === 'string') {\n    return value.text.trim() || fallback;\n  }\n\n  if (Array.isArray(value?.value)) {\n    return value.value\n      .map(item => item.address)\n      .filter(Boolean)\n      .join(', ') || fallback;\n  }\n\n  return fallback;\n}\n\nfunction normalizeDate() {\n  const raw = email.date || getHeader('Date');\n\n  if (raw) {\n    const date = new Date(raw);\n\n    if (!Number.isNaN(date.getTime())) {\n      return date.toISOString();\n    }\n  }\n\n  if (email.internalDate) {\n    const date = new Date(Number(email.internalDate));\n\n    if (!Number.isNaN(date.getTime())) {\n      return date.toISOString();\n    }\n  }\n\n  return null;\n}\n\nreturn [{\n  json: {\n    ok: true,\n    status_code: 200,\n    email: {\n      id: email.id,\n      thread_id: email.threadId ?? null,\n      subject: email.subject || getHeader('Subject'),\n      from: normalizeAddress(\n        email.from,\n        getHeader('From')\n      ),\n      to: normalizeAddress(\n        email.to,\n        getHeader('To')\n      ),\n      date: normalizeDate(),\n      snippet: email.snippet ?? '',\n      body: typeof email.text === 'string'\n        ? email.text\n        : typeof email.textPlain === 'string'\n          ? email.textPlain\n          : null\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        -320
+      ],
+      "id": "a8b106d7-1d39-4a37-97d7-d725a5a5f529",
+      "name": "Normalize Email"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status_code }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1360,
+        -320
+      ],
+      "id": "6e8191a9-481e-42a9-87eb-6ab42f47ae10",
+      "name": "Respond Email"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first()?.json ?? {};\n\nconst error = typeof input.error === 'string'\n  ? input.error.toLowerCase()\n  : '';\n\nconst notFound = error.includes(\n  'the resource you are requesting could not be found'\n);\n\nreturn [{\n  json: {\n    ok: false,\n    status_code: notFound ? 404 : 502,\n    error: notFound\n      ? 'El correo solicitado no existe o no esta disponible.'\n      : 'No se pudo completar la operacion con Gmail.'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        -48
+      ],
+      "id": "caf492ef-72a3-4dcd-a127-442082341379",
+      "name": "Normalize Gmail Error"
+    },
+    {
+      "parameters": {
+        "options": {
+          "responseCode": "={{ Number($json.status_code) }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1824,
+        -48
+      ],
+      "id": "0adecbb2-c275-4355-81b2-8df99cd04afb",
+      "name": "Respond Gmail Error"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction normalizeDate(email) {\n  const timestamp = email.internalDate;\n\n  if (\n    timestamp !== undefined &&\n    timestamp !== null &&\n    String(timestamp).trim() !== ''\n  ) {\n    const milliseconds = Number(timestamp);\n\n    if (Number.isFinite(milliseconds)) {\n      const date = new Date(milliseconds);\n\n      if (!Number.isNaN(date.getTime())) {\n        return date.toISOString();\n      }\n    }\n  }\n\n  const originalDate = email.Date ?? email.date;\n\n  if (originalDate) {\n    const date = new Date(originalDate);\n\n    if (!Number.isNaN(date.getTime())) {\n      return date.toISOString();\n    }\n  }\n\n  return null;\n}\n\nfunction normalizeAddress(value) {\n  if (typeof value === 'string') {\n    return value;\n  }\n\n  if (typeof value?.text === 'string') {\n    return value.text;\n  }\n\n  return '';\n}\n\nconst emails = items\n  .map(item => item.json)\n  .filter(email =>\n    typeof email.id === 'string' &&\n    email.id.trim().length > 0\n  )\n  .map(email => ({\n    id: email.id,\n    thread_id: email.threadId ?? null,\n    subject: email.Subject ?? email.subject ?? '',\n    from: normalizeAddress(email.From ?? email.from),\n    to: normalizeAddress(email.To ?? email.to),\n    date: normalizeDate(email),\n    snippet: email.snippet ?? ''\n  }));\n\nreturn [{\n  json: {\n    ok: true,\n    status_code: 200,\n    count: emails.length,\n    emails: emails\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        -480
+      ],
+      "id": "9dfde879-2194-4330-b5e9-986fea74778f",
+      "name": "Normalize Email List"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.parameters.to }}",
+        "subject": "={{ $json.parameters.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.parameters.body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -16
+      ],
+      "id": "73268667-4784-4b0a-add5-466f30577407",
+      "name": "Send Email.",
+      "webhookId": "7fe1be5d-24ba-4267-bb7b-aac083b91f89",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst result = $input.first().json;\n\nif (\n  typeof result.id !== 'string' ||\n  result.id.trim().length === 0\n) {\n  return [{\n    json: {\n      ok: false,\n      status_code: 502,\n      error: 'Gmail no confirmo el envio del correo.'\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    ok: true,\n    status_code: 200,\n    message: 'Correo enviado correctamente.',\n    email: {\n      id: result.id,\n      thread_id: result.threadId ?? null,\n      labels: Array.isArray(result.labelIds)\n        ? result.labelIds\n        : []\n    }\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        -80
+      ],
+      "id": "413bedf2-2db8-4697-875c-1231e62ab656",
+      "name": "Normalize Sent Email"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status_code }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        112
+      ],
+      "id": "3b36e5a8-5edd-4b34-998d-bce9e2812dbc",
+      "name": "Respond Sent Email"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Gmail Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Gmail Request": {
+      "main": [
+        [
+          {
+            "node": "Is Valid Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Valid Request": {
+      "main": [
+        [
+          {
+            "node": "Route Gmail Tool",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Gmail Tool": {
+      "main": [
+        [
+          {
+            "node": "List Emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email.",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Unknown Tool",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Emails": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email List",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Gmail Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Emails": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email List",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Gmail Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Email": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Gmail Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Email": {
+      "main": [
+        [
+          {
+            "node": "Respond Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Gmail Error": {
+      "main": [
+        [
+          {
+            "node": "Respond Gmail Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Email List": {
+      "main": [
+        [
+          {
+            "node": "Respond Email List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Unknown Tool": {
+      "main": [
+        []
+      ]
+    },
+    "Send Email.": {
+      "main": [
+        [
+          {
+            "node": "Normalize Sent Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Gmail Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Sent Email": {
+      "main": [
+        [
+          {
+            "node": "Respond Sent Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Sent Email": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "active": false
+}

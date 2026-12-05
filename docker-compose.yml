@@ -74,6 +74,7 @@ services:
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
       N8N_HOST: ${N8N_HOST}
       N8N_PORT: ${N8N_PORT}
+
       # Renombrado de WEBHOOK_URL (deprecada) a N8N_WEBHOOK_URL, según
       # aviso de deprecación real visto en los logs de n8n 2.40.7.
       N8N_WEBHOOK_URL: ${N8N_BASE_URL}
@@ -112,6 +113,7 @@ services:
       # de este secreto antes de arrancar Django (KEFA-ADR-004).
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       N8N_WEBHOOK_URL: http://n8n:5678/webhook/kefa-calendar-tasks
+      N8N_GMAIL_WEBHOOK_URL: http://n8n:5678/webhook/kefa-gmail
       N8N_BASIC_AUTH_USER: kefa_backend
       N8N_BASIC_AUTH_PASSWORD_FILE: /run/secrets/n8n_basic_auth_password
     secrets:

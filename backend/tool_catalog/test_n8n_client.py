@@ -19,6 +19,7 @@ class N8NClientTests(unittest.TestCase):
 
         self.environment = {
             "N8N_WEBHOOK_URL": "http://n8n:5678/webhook/test",
+            "N8N_GMAIL_WEBHOOK_URL": "http://n8n:5678/webhook/kefa-gmail",
             "N8N_BASIC_AUTH_USER": "test_user",
             "N8N_BASIC_AUTH_PASSWORD_FILE": "/run/secrets/test",
         }
@@ -62,6 +63,89 @@ class N8NClientTests(unittest.TestCase):
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
                 execute_n8n_tool(self.call)
+
+    # Pruebas de direccionamiento de webhooks.
+
+    @patch("tool_catalog.n8n_client.urlopen")
+    @patch(
+        "pathlib.Path.read_text",
+        return_value="test_password",
+    )
+    def verify_webhook(
+        self, tool, parameters, expected_url,
+        mock_secret, mock_urlopen
+    ):
+        response = MagicMock()
+        response.status = 200
+        response.read.return_value = b'{"ok":true}'
+        mock_urlopen.return_value.__enter__.return_value = response
+
+        prepared_call = {
+            "tool": tool,
+            "parameters": parameters,
+            "execution": {"method": "n8n"},
+        }
+
+        with patch.dict("os.environ", self.environment):
+            result = execute_n8n_tool(prepared_call)
+
+        request = mock_urlopen.call_args.args[0]
+
+        self.assertEqual(request.full_url, expected_url)
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(result["http_status"], 200)
+        self.assertEqual(result["status"], "accepted")
+        mock_urlopen.assert_called_once()
+
+    def test_gmail_list_emails(self):
+        self.verify_webhook(
+            "gmail.list_emails",
+            {},
+            self.environment["N8N_GMAIL_WEBHOOK_URL"],
+        )
+
+    def test_gmail_search_emails(self):
+        self.verify_webhook(
+            "gmail.search_emails",
+            {"query": "subject:Prueba"},
+            self.environment["N8N_GMAIL_WEBHOOK_URL"],
+        )
+
+    def test_gmail_read_email(self):
+        self.verify_webhook(
+            "gmail.read_email",
+            {"message_id": "test-message-id"},
+            self.environment["N8N_GMAIL_WEBHOOK_URL"],
+        )
+
+    def test_gmail_send_email(self):
+        self.verify_webhook(
+            "gmail.send_email",
+            {
+                "to": "prueba@example.invalid",
+                "subject": "Prueba",
+                "body": "Mensaje de prueba",
+            },
+            self.environment["N8N_GMAIL_WEBHOOK_URL"],
+        )
+
+    def test_tasks_preserves_original_webhook(self):
+        self.verify_webhook(
+            "tasks.create",
+            {"title": "Prueba"},
+            self.environment["N8N_WEBHOOK_URL"],
+        )
+
+    def test_calendar_preserves_original_webhook(self):
+        self.verify_webhook(
+            "calendar.create_event",
+            {
+                "title": "Evento de prueba",
+                "start": "2026-12-06T10:00:00-06:00",
+                "end": "2026-12-06T11:00:00-06:00",
+            },
+            self.environment["N8N_WEBHOOK_URL"],
+        )
 
 
 if __name__ == "__main__":
