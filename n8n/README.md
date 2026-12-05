@@ -18,3 +18,56 @@ Este paso es parte del checklist obligatorio en `.github/PULL_REQUEST_TEMPLATE.m
 ## Responsable
 
 Según la Biblia del Proyecto (sección 9), la automatización e integraciones (n8n, webhooks) es responsabilidad principal del Integrante 3 (Eric), pero la verificación de sanitización aplica a cualquier persona que exporte o modifique un workflow.
+
+## Integración de Gmail
+
+
+## Integración de Gmail
+
+### Implementación
+
+- Workflow: n8n/workflows/kefa_gmail.json (18 nodos).
+- Autenticación mediante Basic Auth y OAuth 2.0.
+- Conexión desde Django mediante N8N_GMAIL_WEBHOOK_URL.
+- Calendar y Tasks conservan su webhook original.
+
+### Herramientas
+
+- gmail.list_emails: listar correos.
+- gmail.search_emails: buscar correos.
+- gmail.read_email: recuperar correos.
+- gmail.send_email: envío actualmente bloqueado.
+
+### Configuración
+
+- Importar el workflow y asignar las credenciales correspondientes en n8n.
+- Webhook de producción: http://n8n:5678/webhook/kefa-gmail
+- Webhook de pruebas: http://n8n:5678/webhook-test/kefa-gmail
+
+### Resultados del 05/12/2026
+
+- Listado real: HTTP 200, 10 correos.
+- Búsqueda real: HTTP 200, 1 coincidencia.
+- Lectura real: HTTP 200.
+- Búsqueda sin coincidencias: HTTP 200.
+- Correo inexistente: HTTP 404.
+- Autenticación incorrecta o ausente: HTTP 401.
+- Herramienta no permitida: HTTP 400.
+- Envío no autorizado: HTTP 403.
+- Pruebas unitarias del cliente: 9/9 aprobadas.
+- Pruebas del catálogo y orquestador: 128/128 aprobadas en 0.085 segundos.
+- Exportación sanitizada sin referencias a credenciales ni datos fijados.
+
+### Pendientes
+
+- Integración completa con el orquestador y la API.
+- Vinculación y aislamiento de cuentas por usuario.
+- Envío confirmado y prueba real de envío.
+- Rotación coordinada de la credencial Basic Auth expuesta.
+- Revisión del almacenamiento de datos sensibles en n8n.
+- Pruebas reales de regresión de Calendar y Tasks.
+- Publicación del workflow.
+
+El workflow permanece sin publicar.
+
+Responsable: Eric Alan Ramírez Ávila - Integrante 3.
