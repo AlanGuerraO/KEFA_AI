@@ -71,3 +71,12 @@ Según la Biblia del Proyecto (sección 9), la automatización e integraciones (
 El workflow permanece sin publicar.
 
 Responsable: Eric Alan Ramírez Ávila - Integrante 3.
+
+### Protección de datos de ejecución - 05/12/2026
+
+- Se deshabilitó el almacenamiento de ejecuciones exitosas, fallidas y manuales del workflow de Gmail.
+- Se deshabilitó explícitamente el almacenamiento del progreso de ejecución.
+- Se verificó la persistencia de la configuración desde la interfaz de n8n.
+- Se incorporó la configuración de seguridad al JSON versionado.
+- Calendar y Tasks conservan su configuración original.
+- Pendiente: verificar el almacenamiento efectivo, revisar las ejecuciones anteriores y rotar la credencial Basic Auth.
