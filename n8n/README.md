@@ -80,3 +80,11 @@ Responsable: Eric Alan Ramírez Ávila - Integrante 3.
 - Se incorporó la configuración de seguridad al JSON versionado.
 - Calendar y Tasks conservan su configuración original.
 - Pendiente: verificar el almacenamiento efectivo, revisar las ejecuciones anteriores y rotar la credencial Basic Auth.
+
+## Pruebas de regresion - 05/12/2026
+
+- Google Tasks: HTTP 200 y tarea real verificada.
+- Google Calendar: error HTTP 500 por credencial OAuth que requeria reconexion. Autorizacion renovada y evento real confirmado por el integrante 3.
+- Gmail: listado, busqueda y lectura verificados mediante webhook de prueba.
+- Envio no autorizado de Gmail: bloqueado correctamente con HTTP 403.
+- Pendientes: envio autorizado, vinculacion de usuarios de Telegram, pruebas desde Telegram y rotacion coordinada de Basic Auth.
