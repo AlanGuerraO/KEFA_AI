@@ -17,6 +17,11 @@ from orchestrator.n8n_dispatch import (
     DispatchRejectedError, DispatchDisabledError,
 )
 from tool_catalog.n8n_client import N8NClientError
+from tool_catalog.errors import ToolCatalogError
+from orchestrator.confirmed_action import InvalidConfirmationError
+from orchestrator.gmail_confirmation_dispatch import (
+    dispatch_gmail_confirmation, GmailDeliveryUncertainError,
+)
 
 
 from orchestrator.confirmation_store import confirmation_store
@@ -191,7 +196,7 @@ def confirmar_accion(request):
     user_id = str(request.user.pk)
 
     if respuesta in ("rechazar", "cancelar"):
-        solicitud = confirmation_store.get(request_id)
+        solicitud = confirmation_store.get_for_user(request_id, user_id)
 
         if solicitud is None:
             return Response(
@@ -220,7 +225,48 @@ def confirmar_accion(request):
             status=status.HTTP_200_OK,
         )
 
-    # La confirmación aún NO autoriza ninguna acción.
+    # La identidad y los permisos provienen de la sesión del servidor.
+    solicitud = confirmation_store.get_for_user(request_id, user_id)
+    if solicitud is None:
+        return Response(
+            {"error": "Solicitud inválida, vencida o no autorizada."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if solicitud.tool_name == "gmail.send_email":
+        granted_permissions = get_kefa_permissions(request.user)
+        if not isinstance(granted_permissions, (list, tuple, set)) or (
+            "gmail:send" not in granted_permissions
+        ):
+            return Response(
+                {"error": "Permiso de envío no autorizado."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            entrega = dispatch_gmail_confirmation(
+                request_id, user_id, granted_permissions=granted_permissions,
+            )
+        except DispatchDisabledError:
+            return Response(
+                {"error": "El envío confirmado de Gmail todavía está deshabilitado."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except (InvalidConfirmationError, ToolCatalogError):
+            return Response(
+                {"error": "Solicitud inválida, vencida o no autorizada."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except GmailDeliveryUncertainError:
+            return Response(
+                {"error": "No se pudo confirmar la entrega. Verifica antes de reintentar."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        return Response(
+            {"status": entrega["status"], "request_id": request_id},
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+    # Otras acciones sensibles todavía no tienen una ruta de ejecución.
     # No consumir la solicitud ni ejecutar herramientas.
     return Response(
         {

@@ -13,6 +13,8 @@ def prepare_confirmed_action(
     request_id: str,
     user_id: str,
     granted_permissions=None,
+    *,
+    expected_tool=None,
 ):
     """
     Valida y consume una confirmación pendiente.
@@ -44,6 +46,9 @@ def prepare_confirmed_action(
         )
 
     # Validar herramienta, parámetros y permisos antes de consumir.
+    if expected_tool is not None and solicitud.tool_name != expected_tool:
+        raise InvalidConfirmationError("Confirmación no válida para esta herramienta.")
+
     payload = prepare_tool_call(
         solicitud.tool_name,
         solicitud.parameters,
@@ -66,3 +71,54 @@ def prepare_confirmed_action(
         )
 
     return payload
+
+
+def resolve_gmail_confirmation(
+    request_id: str,
+    user_id: str,
+    response: str,
+    *,
+    granted_permissions=None,
+):
+    """Resuelve una respuesta explícita de Gmail sin ejecutar n8n.
+
+    Uso interno: el backend autentica al usuario, obtiene sus permisos
+    y vincula la respuesta explícita a la solicitud que mostró al usuario.
+    El modelo y el cliente no suministran identidad ni permisos.
+    El payload preparado es interno; no se devuelve al cliente.
+    """
+    if not isinstance(request_id, str) or not request_id.strip():
+        raise InvalidConfirmationError("Identificador de confirmación obligatorio.")
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise InvalidConfirmationError("Usuario autenticado obligatorio.")
+    if not isinstance(response, str):
+        raise InvalidConfirmationError("Se requiere una respuesta explícita.")
+    decision = response.strip().lower()
+    if decision not in ("confirmar", "cancelar", "rechazar"):
+        raise InvalidConfirmationError("Responde confirmar o cancelar.")
+
+    tool = "gmail.send_email"
+    if decision == "confirmar":
+        if not isinstance(granted_permissions, (list, tuple, set)) or (
+            "gmail:send" not in granted_permissions
+        ):
+            raise InvalidConfirmationError("Permiso de envío no autorizado.")
+        # Esta función consume la solicitud una sola vez. No llamar primero
+        # a ConfirmationValidator.validate(), que también la consume.
+        payload = prepare_confirmed_action(
+            request_id,
+            user_id,
+            granted_permissions=granted_permissions,
+            expected_tool=tool,
+        )
+        return {"status": "prepared", "payload": payload}
+
+    solicitud = confirmation_store.get(request_id)
+    if solicitud is None or solicitud.tool_name != tool:
+        raise InvalidConfirmationError("Confirmación no válida.")
+    consumida = confirmation_store.consume(
+        request_id, user_id, tool_name=tool, parameters=solicitud.parameters
+    )
+    if consumida is None:
+        raise InvalidConfirmationError("Confirmación no autorizada o vencida.")
+    return {"status": "cancelled"}
