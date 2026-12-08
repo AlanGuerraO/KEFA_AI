@@ -10,14 +10,14 @@ from rest_framework.response import Response
 from orchestrator.tool_calling_bridge import ToolCallingBridge
 from orchestrator.decision_flow import DecisionType
 from orchestrator.n8n_dispatch import (
-    is_dispatch_enabled, dispatch_prepared_call,
-    DispatchRejectedError, DispatchDisabledError,
+    is_dispatch_enabled,
+    dispatch_prepared_call,
+    DispatchRejectedError,
+    DispatchDisabledError,
 )
 from tool_catalog.n8n_client import N8NClientError
 
-
 from orchestrator.confirmation_store import confirmation_store
-
 from orchestrator.user_permissions import get_kefa_permissions
 
 
@@ -33,11 +33,13 @@ def tool_calling(request):
         )
 
     ejecutar = request.data.get("ejecutar", False)
+
     if not isinstance(ejecutar, bool):
         return Response(
             {"error": "ejecutar debe ser booleano."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+
     if ejecutar and not is_dispatch_enabled():
         return Response(
             {"error": "La ejecución en n8n está deshabilitada en el servidor."},
@@ -76,16 +78,24 @@ def tool_calling(request):
     if not ejecutar:
         return Response({"resultados": resultados})
 
-    # Para evitar ejecuciones parciales, no enviar nada si Claude propuso
-    # múltiples acciones, una confirmación o un error.
-    if len(decisiones) != 1 or decisiones[0]["decision"].decision != DecisionType.EXECUTE:
+    # Evita ejecuciones parciales o acciones que requieren confirmación.
+    if (
+        len(decisiones) != 1
+        or decisiones[0]["decision"].decision != DecisionType.EXECUTE
+    ):
         return Response(
-            {"error": "Se requiere una única acción autorizada y sin confirmación pendiente.",
-             "resultados": resultados},
+            {
+                "error": (
+                    "Se requiere una única acción autorizada "
+                    "y sin confirmación pendiente."
+                ),
+                "resultados": resultados,
+            },
             status=status.HTTP_409_CONFLICT,
         )
 
     propuesta = decisiones[0]
+
     if propuesta.get("status") != "prepared":
         return Response(
             {"error": "La herramienta no está preparada."},
@@ -97,26 +107,37 @@ def tool_calling(request):
             propuesta.get("payload"),
             granted_permissions=granted_permissions,
         )
+
     except DispatchDisabledError:
         return Response(
             {"error": "La ejecución en n8n está deshabilitada."},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
+
     except DispatchRejectedError:
         return Response(
             {"error": "Acción rechazada por las validaciones del servidor."},
             status=status.HTTP_403_FORBIDDEN,
         )
+
     except (N8NClientError, OSError, KeyError, ValueError):
         # Puede existir incertidumbre sobre la recepción ante cortes de red.
         # No reintentar automáticamente para evitar operaciones duplicadas.
         return Response(
-            {"error": "No se pudo confirmar la recepción por n8n. Verifica antes de reintentar."},
+            {
+                "error": (
+                    "No se pudo confirmar la recepción por n8n. "
+                    "Verifica antes de reintentar."
+                )
+            },
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
+    # Conserva el estado de recepción y la respuesta original de n8n.
     resultados[0]["status"] = entrega["status"]
     resultados[0]["http_status"] = entrega["http_status"]
+    resultados[0]["response"] = entrega.get("response")
+
     return Response({"resultados": resultados})
 
 
@@ -179,8 +200,7 @@ def confirmar_accion(request):
             status=status.HTTP_200_OK,
         )
 
-    # La confirmación aún NO autoriza ninguna acción.
-    # No consumir la solicitud ni ejecutar herramientas.
+    # La confirmación todavía no autoriza ninguna ejecución.
     return Response(
         {
             "error": (
@@ -191,5 +211,4 @@ def confirmar_accion(request):
         },
         status=status.HTTP_501_NOT_IMPLEMENTED,
     )
-
 

@@ -1,7 +1,7 @@
 
 import unittest
 from unittest.mock import patch, MagicMock
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from tool_catalog.n8n_client import (
     execute_n8n_tool,
@@ -96,6 +96,46 @@ class N8NClientTests(unittest.TestCase):
 
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
+                execute_n8n_tool(self.call)
+
+    @patch("tool_catalog.n8n_client.urlopen")
+    @patch(
+        "pathlib.Path.read_text",
+        return_value="test_password",
+    )
+    def test_connection_error(self, mock_secret, mock_urlopen):
+        mock_urlopen.side_effect = URLError("Connection refused")
+
+        with patch.dict("os.environ", self.environment):
+            with self.assertRaises(N8NClientError):
+                execute_n8n_tool(self.call)
+
+    @patch("tool_catalog.n8n_client.urlopen")
+    @patch(
+        "pathlib.Path.read_text",
+        return_value="test_password",
+    )
+    def test_timeout_error(self, mock_secret, mock_urlopen):
+        mock_urlopen.side_effect = TimeoutError(
+            "Connection timed out"
+        )
+
+        with patch.dict("os.environ", self.environment):
+            with self.assertRaises(TimeoutError):
+                execute_n8n_tool(self.call)
+
+    @patch(
+        "pathlib.Path.read_text",
+        return_value="",
+    )
+    def test_empty_password(self, mock_secret):
+        with patch.dict("os.environ", self.environment):
+            with self.assertRaises(N8NClientError):
+                execute_n8n_tool(self.call)
+
+    def test_missing_environment_variable(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(KeyError):
                 execute_n8n_tool(self.call)
 
 
