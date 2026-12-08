@@ -49,6 +49,17 @@ class ConfirmationStore:
                 return None
             return deepcopy(entry["request"])
 
+    def get_for_user(self, request_id: str, user_id: str):
+        """Devuelve una copia vigente solo al propietario autenticado."""
+        with self._lock:
+            entry = self._pending.get(request_id)
+            if entry is None or entry["user_id"] != user_id:
+                return None
+            if datetime.now(timezone.utc) >= entry["expires_at"]:
+                del self._pending[request_id]
+                return None
+            return deepcopy(entry["request"])
+
     def remove(self, request_id: str):
         with self._lock:
             return self._pending.pop(request_id, None) is not None
