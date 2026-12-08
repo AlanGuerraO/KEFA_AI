@@ -1,8 +1,6 @@
 
 """KEFA-017: validación de respuestas de confirmación."""
 
-import hmac
-
 from orchestrator.confirmation_store import ConfirmationStore
 
 
@@ -32,7 +30,7 @@ class ConfirmationValidator:
         if not isinstance(tool_name, str):
             return False
 
-        if not hmac.compare_digest(request.tool_name, tool_name):
+        if request.tool_name != tool_name:
             return False
 
         if not isinstance(parameters, dict):

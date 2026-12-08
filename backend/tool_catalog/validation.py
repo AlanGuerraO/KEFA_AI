@@ -6,6 +6,8 @@ Delega la validación de parámetros a ParameterValidator (KEFA-139).
 No ejecuta acciones externas.
 """
 
+import re
+
 from orchestrator.parameter_validation import ParameterValidator
 
 from .catalog import get_tool
@@ -38,6 +40,12 @@ def validate_tool_call(tool_name, parameters, granted_permissions=None,
     resultado = ParameterValidator.validate(parameters, schema)
     if not resultado.valid:
         raise ValidationError("; ".join(resultado.errors))
+
+    if tool_name == "gmail.send_email":
+        if not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+", parameters["to"]):
+            raise ValidationError("Se requiere una dirección de correo individual válida.")
+        if "\r" in parameters["subject"] or "\n" in parameters["subject"]:
+            raise ValidationError("El asunto no puede contener saltos de línea.")
 
     if not is_allowed(tool, granted_permissions):
         raise PermissionDeniedError(

@@ -1,6 +1,7 @@
 
 """KEFA-017: almacenamiento temporal de confirmaciones."""
 
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 from threading import Lock
@@ -29,7 +30,7 @@ class ConfirmationStore:
                 raise ValueError("La solicitud ya está registrada.")
 
             self._pending[request.request_id] = {
-                "request": request,
+                "request": deepcopy(request),
                 "user_id": user_id,
                 "expires_at": (
                     datetime.now(timezone.utc)
@@ -39,22 +40,19 @@ class ConfirmationStore:
 
 
     def get(self, request_id: str):
-        entry = self._pending.get(request_id)
-
-        if entry is None:
-            return None
-
-        if datetime.now(timezone.utc) >= entry["expires_at"]:
-            del self._pending[request_id]
-            return None
-
-        return entry["request"]
+        with self._lock:
+            entry = self._pending.get(request_id)
+            if entry is None:
+                return None
+            if datetime.now(timezone.utc) >= entry["expires_at"]:
+                del self._pending[request_id]
+                return None
+            return deepcopy(entry["request"])
 
     def remove(self, request_id: str):
-        return self._pending.pop(request_id, None) is not None
+        with self._lock:
+            return self._pending.pop(request_id, None) is not None
 
-
-    
     def consume(
         self,
         request_id: str,

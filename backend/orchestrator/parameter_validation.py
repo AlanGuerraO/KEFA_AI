@@ -4,6 +4,7 @@ Mantiene la interfaz ParameterValidator.validate(parameters, schema) utilizada
 por el orquestador. No ejecuta herramientas ni revisa permisos.
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List
@@ -91,7 +92,9 @@ class ParameterValidator:
 
     @staticmethod
     def _parse_datetime(value: Any):
-        if not isinstance(value, str) or not value.strip():
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value
+        ):
             return None
         try:
             result = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -102,7 +105,7 @@ class ParameterValidator:
             return None
 
     @staticmethod
-    def _is_valid_type(value: Any, expected_type: str) -> bool:
+    def _is_valid_type(value: Any, expected_type: str | None) -> bool:
         type_map = {
             "string": str,
             "integer": int,

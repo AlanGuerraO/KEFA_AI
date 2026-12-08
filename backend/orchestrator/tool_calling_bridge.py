@@ -7,6 +7,7 @@ from orchestrator.decision_flow import (
     OrchestratorDecision,
 )
 
+from orchestrator.missing_parameters import clarification_for
 from orchestrator.confirmation_request import create_confirmation_request
 from orchestrator.confirmation_store import confirmation_store
 
@@ -21,6 +22,18 @@ class ToolCallingBridge:
 
     
    
+    def responder_con_contexto(self, mensaje, *, history, user_id, conversation_id):
+        """Entrada de consulta para un historial autorizado por el backend.
+
+        No llama a Tool Calling ni crea solicitudes de confirmación.
+        """
+        from orchestrator.conversational_memory import ConversationalMemory
+
+        return ConversationalMemory().respond(
+            mensaje, history=history, user_id=user_id,
+            conversation_id=conversation_id,
+        )
+
     def procesar(
         self,
         mensaje,
@@ -34,11 +47,37 @@ class ToolCallingBridge:
             confirmed=confirmed,
         )
 
+        # Do not prepare any action or confirmation when clarification is needed.
+        questions = []
+        for resultado in resultados:
+            if resultado.get("type") == "error" and resultado.get("code") == "ValidationError":
+                question = clarification_for(
+                    resultado.get("tool"), resultado.get("parameters"), granted_permissions
+                )
+                if question and question not in questions:
+                    questions.append(question)
+        if questions:
+            message = " ".join(questions)
+            return [{
+                "decision": OrchestratorDecision(decision=DecisionType.RESPOND, reason=message),
+                "status": "response",
+                "message": message,
+            }]
+
         decisiones = []
 
         for resultado in resultados:
 
             if resultado["type"] == "text":
+                # Antes se descartaban respuestas como saludos o aclaraciones.
+                decisiones.append({
+                    "decision": OrchestratorDecision(
+                        decision=DecisionType.RESPOND,
+                        reason=resultado.get("text", ""),
+                    ),
+                    "status": "response",
+                    "message": resultado.get("text", ""),
+                })
                 continue
 
             if resultado["type"] == "tool_call":
@@ -99,8 +138,9 @@ class ToolCallingBridge:
                     "decision": OrchestratorDecision(
                         decision=decision_type,
                         tool_name=resultado.get("tool"),
-                        reason=resultado.get(
-                            "message", "Error de Tool Calling."
+                        reason=(
+                            solicitud.message if code == "ConfirmationRequiredError"
+                            else resultado.get("message", "Error de Tool Calling.")
                         ),
                     ),
                     "status": "not_prepared",

@@ -1,12 +1,11 @@
+import logging
 
 from rest_framework import status
-from rest_framework.decorators import (
-    api_view,
-    permission_classes,
-)
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from config.gemini_client import GeminiAPIError
 from orchestrator.tool_calling_bridge import ToolCallingBridge
 from orchestrator.decision_flow import DecisionType
 from orchestrator.n8n_dispatch import (
@@ -16,9 +15,11 @@ from orchestrator.n8n_dispatch import (
     DispatchDisabledError,
 )
 from tool_catalog.n8n_client import N8NClientError
-
 from orchestrator.confirmation_store import confirmation_store
 from orchestrator.user_permissions import get_kefa_permissions
+from orchestrator.automatic_intent import allows_automatic_creation
+
+logger = logging.getLogger(__name__)
 
 
 @api_view(["POST"])
@@ -40,12 +41,6 @@ def tool_calling(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    if ejecutar and not is_dispatch_enabled():
-        return Response(
-            {"error": "La ejecución en n8n está deshabilitada en el servidor."},
-            status=status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
-
     bridge = ToolCallingBridge()
     granted_permissions = get_kefa_permissions(request.user)
 
@@ -56,7 +51,41 @@ def tool_calling(request):
             confirmed=False,
             user_id=str(request.user.pk),
         )
+    except GeminiAPIError as exc:
+        logger.warning(
+            "Fallo en Gemini (HTTP %s): %s",
+            exc.http_status,
+            str(exc),
+        )
+        return Response(
+            {"error": str(exc)},
+            status=(
+                status.HTTP_429_TOO_MANY_REQUESTS
+                if exc.http_status == 429
+                else status.HTTP_502_BAD_GATEWAY
+            ),
+        )
+    except ValueError as exc:
+        if "GEMINI_API_KEY" in str(exc) or "ANTHROPIC_API_KEY" in str(exc):
+            logger.warning("Proveedor LLM sin clave configurada.")
+            return Response(
+                {"error": str(exc)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        logger.exception(
+            "Error de validación del orquestador para el usuario %s",
+            request.user.pk,
+        )
+        return Response(
+            {"error": "No se pudo procesar la instrucción."},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
     except Exception:
+        logger.exception(
+            "Error al procesar Tool Calling para el usuario %s",
+            request.user.pk,
+        )
         return Response(
             {"error": "No se pudo procesar la instrucción."},
             status=status.HTTP_502_BAD_GATEWAY,
@@ -73,12 +102,20 @@ def tool_calling(request):
             "reason": decision.reason,
             "status": item["status"],
             "request_id": item.get("request_id"),
+            "message": item.get("message"),
         })
 
     if not ejecutar:
         return Response({"resultados": resultados})
 
-    # Evita ejecuciones parciales o acciones que requieren confirmación.
+    # Las preguntas y aclaraciones no necesitan ejecutarse en n8n.
+    if (
+        len(decisiones) == 1
+        and decisiones[0]["decision"].decision == DecisionType.RESPOND
+    ):
+        return Response({"resultados": resultados})
+
+    # No ejecutar múltiples acciones ni acciones pendientes de confirmación.
     if (
         len(decisiones) != 1
         or decisiones[0]["decision"].decision != DecisionType.EXECUTE
@@ -96,6 +133,36 @@ def tool_calling(request):
 
     propuesta = decisiones[0]
 
+    # Evitar creaciones automáticas por instrucciones ambiguas.
+    if not allows_automatic_creation(
+        mensaje,
+        propuesta["decision"].tool_name,
+    ):
+        return Response({
+            "resultados": [{
+                "decision": "respond",
+                "tool": None,
+                "reason": "Se requiere una instrucción explícita.",
+                "status": "response",
+                "message": (
+                    "Para evitar crear algo por equivocación, dime directamente "
+                    "«crea una tarea…» o «agenda un evento…», con sus datos."
+                ),
+                "request_id": None,
+            }]
+        })
+
+    if not is_dispatch_enabled():
+        return Response(
+            {
+                "error": (
+                    "La creación automática de tareas y eventos "
+                    "no está habilitada en el servidor."
+                )
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
     if propuesta.get("status") != "prepared":
         return Response(
             {"error": "La herramienta no está preparada."},
@@ -107,22 +174,18 @@ def tool_calling(request):
             propuesta.get("payload"),
             granted_permissions=granted_permissions,
         )
-
     except DispatchDisabledError:
         return Response(
             {"error": "La ejecución en n8n está deshabilitada."},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
-
     except DispatchRejectedError:
         return Response(
             {"error": "Acción rechazada por las validaciones del servidor."},
             status=status.HTTP_403_FORBIDDEN,
         )
-
     except (N8NClientError, OSError, KeyError, ValueError):
-        # Puede existir incertidumbre sobre la recepción ante cortes de red.
-        # No reintentar automáticamente para evitar operaciones duplicadas.
+        # No reintentar automáticamente: podría duplicar una operación.
         return Response(
             {
                 "error": (
@@ -133,7 +196,7 @@ def tool_calling(request):
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
-    # Conserva el estado de recepción y la respuesta original de n8n.
+    # Conservar el estado de recepción y la respuesta original de n8n.
     resultados[0]["status"] = entrega["status"]
     resultados[0]["http_status"] = entrega["http_status"]
     resultados[0]["response"] = entrega.get("response")
@@ -200,7 +263,6 @@ def confirmar_accion(request):
             status=status.HTTP_200_OK,
         )
 
-    # La confirmación todavía no autoriza ninguna ejecución.
     return Response(
         {
             "error": (
@@ -211,4 +273,3 @@ def confirmar_accion(request):
         },
         status=status.HTTP_501_NOT_IMPLEMENTED,
     )
-

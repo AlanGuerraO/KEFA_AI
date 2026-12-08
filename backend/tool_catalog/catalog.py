@@ -35,7 +35,10 @@ def _tool(name, description, category, parameters, required_permissions,
 TOOL_CATALOG = [
     _tool(
         "calendar.create_event",
-        "Crea un evento en Google Calendar.",
+        ("Crea un evento en Google Calendar para reservar tiempo: citas, reuniones o "
+         "actividades que el usuario pide agendar. Requiere inicio y fin. "
+         "No usar para pendientes con fecha de vencimiento. Si el destino es ambiguo, "
+         "pregunta si quiere una tarea o un evento antes de proponer una herramienta."),
         "calendar",
         {
             "title": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -88,7 +91,10 @@ TOOL_CATALOG = [
     ),
     _tool(
         "tasks.create",
-        "Crea una tarea en Google Tasks.",
+        ("Crea una tarea en Google Tasks para un pendiente por completar, como comprar, "
+         "estudiar o entregar un proyecto. La fecha de vencimiento es opcional. "
+         "Una fecha u hora no convierte un pendiente en evento. No usar para reservar "
+         "tiempo en el calendario ni prometer una alarma a una hora exacta."),
         "tasks",
         {
             "title": {"type": "string", "minLength": 1, "maxLength": 500},
@@ -131,6 +137,30 @@ TOOL_CATALOG = [
          "permissions": ["tasks:write"]},
         "high",
         True,
+    ),
+    _tool(
+        "gmail.list_emails", "Lista correos recientes del usuario.", "gmail",
+        {}, {"required_parameters": [], "permissions": ["gmail:read"]}, "low",
+    ),
+    _tool(
+        "gmail.search_emails", "Busca correos usando una consulta de Gmail.", "gmail",
+        {"query": {"type": "string", "minLength": 1, "maxLength": 500}},
+        {"required_parameters": ["query"], "permissions": ["gmail:read"]}, "low",
+    ),
+    _tool(
+        "gmail.read_email", "Lee un correo por su ID real, nunca inventado.", "gmail",
+        {"message_id": {"type": "string", "minLength": 1, "maxLength": 200}},
+        {"required_parameters": ["message_id"], "permissions": ["gmail:read"]}, "low",
+    ),
+    _tool(
+        "gmail.send_email", "Propone enviar un correo a un destinatario; requiere confirmación.", "gmail",
+        {
+            "to": {"type": "string", "minLength": 1, "maxLength": 254},
+            "subject": {"type": "string", "minLength": 1, "maxLength": 200},
+            "body": {"type": "string", "minLength": 1, "maxLength": 10000},
+        },
+        {"required_parameters": ["to", "subject", "body"], "permissions": ["gmail:send"]},
+        "high", True,
     ),
     _tool(
         "notion.create_page",
