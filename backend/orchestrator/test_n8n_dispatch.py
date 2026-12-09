@@ -51,10 +51,67 @@ class N8NDispatchTests(unittest.TestCase):
                 "status": "accepted",
                 "http_status": 200,
                 "response": response_body,
+                "external_id": None,
             },
         )
 
         sender.assert_called_once()
+
+    @patch("orchestrator.n8n_dispatch.execute_n8n_tool")
+    def test_returns_real_google_task_id_as_verified(self, sender):
+        sender.return_value = {
+            "status": "accepted",
+            "http_status": 200,
+            "response": {"id": "google-task-456", "title": "Comprar"},
+        }
+
+        result = dispatch_prepared_call(
+            self.call,
+            granted_permissions=["tasks:write"],
+        )
+
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["external_id"], "google-task-456")
+
+    @patch("orchestrator.n8n_dispatch.execute_n8n_tool")
+    def test_returns_real_calendar_event_id_from_nested_response(self, sender):
+        sender.return_value = {
+            "status": "accepted",
+            "http_status": 200,
+            "response": {"data": [{"event_id": "google-event-789"}]},
+        }
+        self.call = {
+            "tool": "calendar.create_event",
+            "parameters": {
+                "title": "Reunión",
+                "start": "2026-12-10T10:00:00-06:00",
+                "end": "2026-12-10T11:00:00-06:00",
+            },
+        }
+
+        result = dispatch_prepared_call(
+            self.call,
+            granted_permissions=["calendar:write"],
+        )
+
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["external_id"], "google-event-789")
+
+    @patch("orchestrator.n8n_dispatch.execute_n8n_tool")
+    def test_execution_id_is_not_mistaken_for_google_resource_id(self, sender):
+        sender.return_value = {
+            "status": "accepted",
+            "http_status": 200,
+            "response": {"message": "Workflow was started", "executionId": "n8n-123"},
+        }
+
+        result = dispatch_prepared_call(
+            self.call,
+            granted_permissions=["tasks:write"],
+        )
+
+        self.assertEqual(result["status"], "accepted")
+        self.assertIsNone(result["external_id"])
 
     @patch("orchestrator.n8n_dispatch.execute_n8n_tool")
     def test_rejects_missing_permissions(self, sender):

@@ -21,6 +21,35 @@ class DispatchRejectedError(Exception):
     """La propuesta no es apta para envío automático."""
 
 
+def extract_external_id(response_body, tool_name):
+    """Return a Google resource ID from the final n8n node output, if present."""
+    if tool_name == "tasks.create":
+        keys = ("task_id", "id")
+    elif tool_name == "calendar.create_event":
+        keys = ("event_id", "id")
+    else:
+        return None
+
+    candidates = [response_body]
+    while candidates:
+        current = candidates.pop(0)
+        if isinstance(current, list):
+            candidates[0:0] = current
+            continue
+        if not isinstance(current, dict):
+            continue
+        for key in keys:
+            value = current.get(key)
+            if isinstance(value, (str, int)) and not isinstance(value, bool):
+                value = str(value).strip()
+                if value:
+                    return value
+        for key in ("data", "result", "response", "body"):
+            if key in current:
+                candidates.append(current[key])
+    return None
+
+
 def is_dispatch_enabled():
     return os.getenv("KEFA_N8N_EXECUTION_ENABLED", "false").strip().lower() == "true"
 
@@ -81,10 +110,12 @@ def _dispatch_prepared_call(
             "n8n no confirmó la recepción de la solicitud."
         )
 
+    external_id = extract_external_id(response.get("response"), name)
     return {
-        "status": "accepted",
+        "status": "verified" if external_id else "accepted",
         "http_status": response.get("http_status"),
         "response": response.get("response"),
+        "external_id": external_id,
     }
 
 
