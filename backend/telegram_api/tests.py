@@ -88,7 +88,9 @@ class TelegramWebhookTests(SimpleTestCase):
 
         mock_send.assert_called_once_with(
             123456789,
-            "¡Hola! Soy KEFA AI. Tu asistente virtual.",
+            "¡Hola! Soy KEFA AI. Tu asistente virtual. "
+            "Para vincular tu cuenta, envía /start seguido "
+            "del código generado desde KEFA.",
         )
 
     @patch("telegram_api.views.send_message")
