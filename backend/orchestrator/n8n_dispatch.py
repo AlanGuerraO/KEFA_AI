@@ -35,15 +35,20 @@ def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
 
     if not isinstance(prepared_call, dict):
         raise DispatchRejectedError("Solicitud preparada inválida.")
+
     name = prepared_call.get("tool")
     parameters = prepared_call.get("parameters")
+
     tool = get_tool(name) if isinstance(name, str) else None
+
     if tool is None:
         raise DispatchRejectedError("Herramienta desconocida.")
 
     # La confirmación se gestiona en otra ruta; no aceptar confirmed=True aquí.
     if tool.get("risk", {}).get("requires_confirmation"):
-        raise DispatchRejectedError("Acción sensible: requiere flujo confirmado independiente.")
+        raise DispatchRejectedError(
+            "Acción sensible: requiere flujo confirmado independiente."
+        )
 
     # No confiamos en `execution` ni en cualquier otra propiedad del payload.
     try:
@@ -54,13 +59,23 @@ def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
             confirmed=False,
         )
     except ToolCatalogError as exc:
-        raise DispatchRejectedError("La propuesta no superó la validación del catálogo.") from exc
+        raise DispatchRejectedError(
+            "La propuesta no superó la validación del catálogo."
+        ) from exc
 
     if validated.get("execution", {}).get("method") != "n8n":
         raise DispatchRejectedError("Método de ejecución no admitido.")
 
+    # Ejecutar únicamente después de validar todos los datos.
     response = execute_n8n_tool(validated)
-    if not isinstance(response, dict) or response.get("status") != "accepted":
-        raise DispatchRejectedError("n8n no confirmó la recepción de la solicitud.")
 
-    return {"status": "accepted", "http_status": response.get("http_status")}
+    if not isinstance(response, dict) or response.get("status") != "accepted":
+        raise DispatchRejectedError(
+            "n8n no confirmó la recepción de la solicitud."
+        )
+
+    return {
+        "status": "accepted",
+        "http_status": response.get("http_status"),
+        "response": response.get("response"),
+    }

@@ -1,11 +1,7 @@
-
 import logging
 
 from rest_framework import status
-from rest_framework.decorators import (
-    api_view,
-    permission_classes,
-)
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -13,14 +9,13 @@ from config.gemini_client import GeminiAPIError
 from orchestrator.tool_calling_bridge import ToolCallingBridge
 from orchestrator.decision_flow import DecisionType
 from orchestrator.n8n_dispatch import (
-    is_dispatch_enabled, dispatch_prepared_call,
-    DispatchRejectedError, DispatchDisabledError,
+    is_dispatch_enabled,
+    dispatch_prepared_call,
+    DispatchRejectedError,
+    DispatchDisabledError,
 )
 from tool_catalog.n8n_client import N8NClientError
-
-
 from orchestrator.confirmation_store import confirmation_store
-
 from orchestrator.user_permissions import get_kefa_permissions
 from orchestrator.automatic_intent import allows_automatic_creation
 
@@ -39,13 +34,13 @@ def tool_calling(request):
         )
 
     ejecutar = request.data.get("ejecutar", False)
+
     if not isinstance(ejecutar, bool):
         return Response(
             {"error": "ejecutar debe ser booleano."},
             status=status.HTTP_400_BAD_REQUEST,
         )
-    # No bloquear las preguntas si n8n está deshabilitado: pueden responderse
-    # sin efectos externos. La bandera se verifica antes de cualquier despacho.
+
     bridge = ToolCallingBridge()
     granted_permissions = get_kefa_permissions(request.user)
 
@@ -57,21 +52,40 @@ def tool_calling(request):
             user_id=str(request.user.pk),
         )
     except GeminiAPIError as exc:
-        logger.warning("Fallo en Gemini (HTTP %s): %s", exc.http_status, str(exc))
+        logger.warning(
+            "Fallo en Gemini (HTTP %s): %s",
+            exc.http_status,
+            str(exc),
+        )
         return Response(
             {"error": str(exc)},
-            status=(status.HTTP_429_TOO_MANY_REQUESTS if exc.http_status == 429
-                    else status.HTTP_502_BAD_GATEWAY),
+            status=(
+                status.HTTP_429_TOO_MANY_REQUESTS
+                if exc.http_status == 429
+                else status.HTTP_502_BAD_GATEWAY
+            ),
         )
     except ValueError as exc:
-        # Error conocido de configuración: mostrar solo diagnóstico inocuo.
         if "GEMINI_API_KEY" in str(exc) or "ANTHROPIC_API_KEY" in str(exc):
             logger.warning("Proveedor LLM sin clave configurada.")
-            return Response({"error": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        logger.exception("Error de validación del orquestador para el usuario %s", request.user.pk)
-        return Response({"error": "No se pudo procesar la instrucción."}, status=status.HTTP_502_BAD_GATEWAY)
+            return Response(
+                {"error": str(exc)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        logger.exception(
+            "Error de validación del orquestador para el usuario %s",
+            request.user.pk,
+        )
+        return Response(
+            {"error": "No se pudo procesar la instrucción."},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
     except Exception:
-        logger.exception("Error al procesar Tool Calling para el usuario %s", request.user.pk)
+        logger.exception(
+            "Error al procesar Tool Calling para el usuario %s",
+            request.user.pk,
+        )
         return Response(
             {"error": "No se pudo procesar la instrucción."},
             status=status.HTTP_502_BAD_GATEWAY,
@@ -94,36 +108,58 @@ def tool_calling(request):
     if not ejecutar:
         return Response({"resultados": resultados})
 
-    # Para evitar ejecuciones parciales, no enviar nada si la IA propuso
-    # múltiples acciones, una confirmación o un error.
-    if len(decisiones) == 1 and decisiones[0]["decision"].decision == DecisionType.RESPOND:
-        # Una pregunta o aclaración no representa ninguna acción en n8n.
+    # Las preguntas y aclaraciones no necesitan ejecutarse en n8n.
+    if (
+        len(decisiones) == 1
+        and decisiones[0]["decision"].decision == DecisionType.RESPOND
+    ):
         return Response({"resultados": resultados})
 
-    if len(decisiones) != 1 or decisiones[0]["decision"].decision != DecisionType.EXECUTE:
+    # No ejecutar múltiples acciones ni acciones pendientes de confirmación.
+    if (
+        len(decisiones) != 1
+        or decisiones[0]["decision"].decision != DecisionType.EXECUTE
+    ):
         return Response(
-            {"error": "Se requiere una única acción autorizada y sin confirmación pendiente.",
-             "resultados": resultados},
+            {
+                "error": (
+                    "Se requiere una única acción autorizada "
+                    "y sin confirmación pendiente."
+                ),
+                "resultados": resultados,
+            },
             status=status.HTTP_409_CONFLICT,
         )
 
     propuesta = decisiones[0]
-    if not allows_automatic_creation(mensaje, propuesta["decision"].tool_name):
-        return Response({"resultados": [{
-            "decision": "respond",
-            "tool": None,
-            "reason": "Se requiere una instrucción explícita.",
-            "status": "response",
-            "message": (
-                "Para evitar crear algo por equivocación, dime directamente "
-                "«crea una tarea…» o «agenda un evento…», con sus datos."
-            ),
-            "request_id": None,
-        }]})
+
+    # Evitar creaciones automáticas por instrucciones ambiguas.
+    if not allows_automatic_creation(
+        mensaje,
+        propuesta["decision"].tool_name,
+    ):
+        return Response({
+            "resultados": [{
+                "decision": "respond",
+                "tool": None,
+                "reason": "Se requiere una instrucción explícita.",
+                "status": "response",
+                "message": (
+                    "Para evitar crear algo por equivocación, dime directamente "
+                    "«crea una tarea…» o «agenda un evento…», con sus datos."
+                ),
+                "request_id": None,
+            }]
+        })
 
     if not is_dispatch_enabled():
         return Response(
-            {"error": "La creación automática de tareas y eventos no está habilitada en el servidor."},
+            {
+                "error": (
+                    "La creación automática de tareas y eventos "
+                    "no está habilitada en el servidor."
+                )
+            },
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
@@ -149,15 +185,22 @@ def tool_calling(request):
             status=status.HTTP_403_FORBIDDEN,
         )
     except (N8NClientError, OSError, KeyError, ValueError):
-        # Puede existir incertidumbre sobre la recepción ante cortes de red.
-        # No reintentar automáticamente para evitar operaciones duplicadas.
+        # No reintentar automáticamente: podría duplicar una operación.
         return Response(
-            {"error": "No se pudo confirmar la recepción por n8n. Verifica antes de reintentar."},
+            {
+                "error": (
+                    "No se pudo confirmar la recepción por n8n. "
+                    "Verifica antes de reintentar."
+                )
+            },
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
+    # Conservar el estado de recepción y la respuesta original de n8n.
     resultados[0]["status"] = entrega["status"]
     resultados[0]["http_status"] = entrega["http_status"]
+    resultados[0]["response"] = entrega.get("response")
+
     return Response({"resultados": resultados})
 
 
@@ -220,8 +263,6 @@ def confirmar_accion(request):
             status=status.HTTP_200_OK,
         )
 
-    # La confirmación aún NO autoriza ninguna acción.
-    # No consumir la solicitud ni ejecutar herramientas.
     return Response(
         {
             "error": (
@@ -232,5 +273,3 @@ def confirmar_accion(request):
         },
         status=status.HTTP_501_NOT_IMPLEMENTED,
     )
-
-
