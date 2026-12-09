@@ -21,6 +21,14 @@ class DispatchRejectedError(Exception):
     """La propuesta no es apta para envío automático."""
 
 
+class GoogleAccountNotLinkedError(DispatchRejectedError):
+    """The authenticated KEFA user has no Google account linked."""
+
+
+class DuplicateActionSuppressedError(DispatchRejectedError):
+    """An identical create is still processing or has an uncertain outcome."""
+
+
 def extract_external_id(response_body, tool_name):
     """Return a Google resource ID from the final n8n node output, if present."""
     if tool_name == "tasks.create":
@@ -59,6 +67,7 @@ def _dispatch_prepared_call(
     *,
     granted_permissions=None,
     confirmed=False,
+    user_id=None,
 ):
     """Envía una sola acción validada; nunca considera aceptada = completada.
 
@@ -78,6 +87,16 @@ def _dispatch_prepared_call(
 
     if tool is None:
         raise DispatchRejectedError("Herramienta desconocida.")
+
+    if name.startswith(("calendar.", "tasks.")):
+        if not isinstance(user_id, (str, int)) or not str(user_id).isdigit():
+            raise DispatchRejectedError("Se requiere la identidad KEFA del usuario.")
+        from google_api.models import GoogleAccount
+
+        if not GoogleAccount.objects.filter(user_id=user_id).exists():
+            raise GoogleAccountNotLinkedError(
+                "El usuario no tiene una cuenta Google vinculada."
+            )
 
     # La entrada pública siempre usa confirmed=False. Solo la ruta de
     # confirmación validada por el servidor puede usar confirmed=True.
@@ -102,36 +121,81 @@ def _dispatch_prepared_call(
     if validated.get("execution", {}).get("method") != "n8n":
         raise DispatchRejectedError("Método de ejecución no admitido.")
 
-    # Ejecutar únicamente después de validar todos los datos.
-    response = execute_n8n_tool(validated)
+    idempotency_record = None
+    from orchestrator.idempotency import (
+        CREATE_TOOLS,
+        DuplicateActionInProgress,
+        complete_action,
+        duplicate_result,
+        mark_action_unknown,
+        reserve_action,
+    )
+
+    if name in CREATE_TOOLS:
+        try:
+            idempotency_record, is_new = reserve_action(
+                str(user_id),
+                name,
+                validated["parameters"],
+            )
+            if not is_new:
+                return duplicate_result(idempotency_record)
+        except DuplicateActionInProgress as exc:
+            raise DuplicateActionSuppressedError(
+                "La misma creación sigue en proceso o tuvo un resultado incierto; no se reintentó."
+            ) from exc
+        except Exception as exc:
+            raise DispatchRejectedError(
+                "No se pudo registrar la protección contra acciones duplicadas."
+            ) from exc
+
+    # Ejecutar únicamente después de validar y reservar la creación.
+    try:
+        response = execute_n8n_tool(validated, user_id=str(user_id))
+    except Exception:
+        if idempotency_record is not None:
+            mark_action_unknown(idempotency_record)
+        raise
 
     if not isinstance(response, dict) or response.get("status") != "accepted":
+        if idempotency_record is not None:
+            mark_action_unknown(idempotency_record)
         raise DispatchRejectedError(
             "n8n no confirmó la recepción de la solicitud."
         )
 
     external_id = extract_external_id(response.get("response"), name)
-    return {
+    result = {
         "status": "verified" if external_id else "accepted",
         "http_status": response.get("http_status"),
         "response": response.get("response"),
         "external_id": external_id,
     }
+    if idempotency_record is not None:
+        complete_action(
+            idempotency_record,
+            status=result["status"],
+            response=result["response"],
+            external_id=external_id,
+        )
+    return result
 
 
-def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
+def dispatch_prepared_call(prepared_call, *, granted_permissions=None, user_id=None):
     """Dispatch an action that does not require user confirmation."""
     return _dispatch_prepared_call(
         prepared_call,
         granted_permissions=granted_permissions,
         confirmed=False,
+        user_id=user_id,
     )
 
 
-def dispatch_confirmed_call(prepared_call, *, granted_permissions=None):
+def dispatch_confirmed_call(prepared_call, *, granted_permissions=None, user_id=None):
     """Dispatch a sensitive action after the persistent store consumed consent."""
     return _dispatch_prepared_call(
         prepared_call,
         granted_permissions=granted_permissions,
         confirmed=True,
+        user_id=user_id,
     )

@@ -1,5 +1,6 @@
 
 import unittest
+import json
 from unittest.mock import patch, MagicMock
 from urllib.error import HTTPError, URLError
 
@@ -43,13 +44,13 @@ class N8NClientTests(unittest.TestCase):
             "os.environ",
             self.environment,
         ):
-            result = execute_n8n_tool(self.call)
+            result = execute_n8n_tool(self.call, user_id="42")
 
         return result, mock_urlopen
 
     def test_rejects_invalid_call(self):
         with self.assertRaises(ValueError):
-            execute_n8n_tool({"tool": "tasks.create"})
+            execute_n8n_tool({"tool": "tasks.create"}, user_id="42")
 
     def test_successful_json_response(self):
         result, mock_urlopen = self.execute_with_response(
@@ -63,6 +64,8 @@ class N8NClientTests(unittest.TestCase):
             {"message": "Workflow was started"},
         )
         mock_urlopen.assert_called_once()
+        outbound_request = mock_urlopen.call_args.args[0]
+        self.assertEqual(json.loads(outbound_request.data)["user_id"], "42")
 
     def test_successful_text_response(self):
         result, _ = self.execute_with_response(
@@ -97,7 +100,7 @@ class N8NClientTests(unittest.TestCase):
 
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="42")
 
     @patch("tool_catalog.n8n_client.urlopen")
     @patch(
@@ -109,7 +112,7 @@ class N8NClientTests(unittest.TestCase):
 
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="42")
 
     @patch("tool_catalog.n8n_client.urlopen")
     @patch(
@@ -123,7 +126,7 @@ class N8NClientTests(unittest.TestCase):
 
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(TimeoutError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="42")
 
     @patch(
         "pathlib.Path.read_text",
@@ -132,12 +135,12 @@ class N8NClientTests(unittest.TestCase):
     def test_empty_password(self, mock_secret):
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="42")
 
     def test_missing_environment_variable(self):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(KeyError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="42")
 
     # Pruebas de direccionamiento de webhooks.
 

@@ -83,6 +83,18 @@ def execute_confirmed_action(
     if not is_dispatch_enabled():
         raise DispatchDisabledError("La ejecución en n8n está deshabilitada.")
 
+    pending = confirmation_store.get_for_user(request_id, user_id)
+    if pending is None:
+        raise InvalidConfirmationError("Solicitud inexistente o vencida.")
+    if pending.tool_name.startswith(("calendar.", "tasks.")):
+        from google_api.models import GoogleAccount
+        from orchestrator.n8n_dispatch import GoogleAccountNotLinkedError
+
+        if not GoogleAccount.objects.filter(user_id=user_id).exists():
+            raise GoogleAccountNotLinkedError(
+                "El usuario no tiene una cuenta Google vinculada."
+            )
+
     payload = prepare_confirmed_action(
         request_id,
         user_id,
@@ -91,4 +103,5 @@ def execute_confirmed_action(
     return dispatch_confirmed_call(
         payload,
         granted_permissions=granted_permissions,
+        user_id=user_id,
     )

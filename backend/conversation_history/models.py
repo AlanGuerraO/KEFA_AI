@@ -125,3 +125,41 @@ class PendingConfirmation(models.Model):
                 name="confirm_user_state_exp_idx",
             ),
         ]
+
+
+class ActionIdempotencyRecord(models.Model):
+    """Short-lived dedupe state for equivalent Google create actions."""
+
+    class Status(models.TextChoices):
+        PROCESSING = "processing", "En proceso"
+        ACCEPTED = "accepted", "Aceptada por n8n"
+        VERIFIED = "verified", "Resultado verificado"
+        UNKNOWN = "unknown", "Resultado incierto"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="action_idempotency_records",
+    )
+    fingerprint = models.CharField(max_length=64)
+    tool_name = models.CharField(max_length=120)
+    status = models.CharField(max_length=16, choices=Status.choices)
+    response = models.JSONField(default=dict, blank=True)
+    external_id = models.CharField(max_length=255, blank=True)
+    dedupe_until = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "fingerprint"),
+                name="unique_user_action_fingerprint",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=("user", "dedupe_until"),
+                name="action_dedupe_exp_idx",
+            ),
+        ]
