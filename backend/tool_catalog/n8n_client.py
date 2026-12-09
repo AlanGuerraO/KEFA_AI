@@ -1,11 +1,11 @@
 
-
 import base64
 import json
 import os
+
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 
 
 class N8NClientError(Exception):
@@ -47,7 +47,18 @@ def execute_n8n_tool(prepared_call):
     ):
         raise ValueError("La llamada preparada no es válida para n8n")
 
-    webhook_url = os.environ["N8N_WEBHOOK_URL"]
+    # Seleccionar el webhook correspondiente.
+    if tool in (
+        "gmail.list_emails",
+        "gmail.search_emails",
+        "gmail.read_email",
+        "gmail.send_email",
+    ):
+        webhook_url = os.environ["N8N_GMAIL_WEBHOOK_URL"]
+    else:
+        webhook_url = os.environ["N8N_WEBHOOK_URL"]
+
+    # Obtener las credenciales de autenticación.
     username = os.environ["N8N_BASIC_AUTH_USER"]
     password_file = os.environ["N8N_BASIC_AUTH_PASSWORD_FILE"]
 
