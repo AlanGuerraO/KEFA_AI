@@ -19,6 +19,7 @@ from rest_framework.response import Response
 
 from .models import TelegramAccount, TelegramLinkToken
 from .telegram_client import TelegramClientError, send_message
+from conversation_history.telegram import record_linked_telegram_turn
 
 
 logger = logging.getLogger(__name__)
@@ -225,6 +226,13 @@ def telegram_webhook(request):
         return JsonResponse(
             {"error": "Error de comunicación con Telegram."},
             status=502,
+        )
+
+    if isinstance(telegram_user, dict):
+        record_linked_telegram_turn(
+            telegram_user.get("id"),
+            text,
+            reply,
         )
 
     return JsonResponse({"ok": True})
