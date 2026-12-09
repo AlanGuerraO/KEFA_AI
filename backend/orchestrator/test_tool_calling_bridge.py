@@ -1,13 +1,21 @@
 
-import unittest
 from unittest.mock import Mock
+from django.contrib.auth import get_user_model
+from django.test import TestCase
 
 from orchestrator.tool_calling_bridge import ToolCallingBridge
 from orchestrator.decision_flow import DecisionType
 from orchestrator.confirmation_store import confirmation_store
 
 
-class TestToolCallingBridge(unittest.TestCase):
+class TestToolCallingBridge(TestCase):
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="confirmation-user",
+            email="confirmation-user@example.com",
+            password="PasswordPrueba123!",
+        )
 
     
     def test_herramienta_preparada(self):
@@ -45,7 +53,7 @@ class TestToolCallingBridge(unittest.TestCase):
 
         resultado = puente.procesar(
             "Elimina mi evento",
-            user_id="usuario_prueba_1",
+            user_id=str(self.user.pk),
         )
 
         self.assertEqual(len(resultado), 1)

@@ -1,7 +1,8 @@
 """KEFA-183: envío explícito y controlado de una propuesta a n8n.
 
 No acepta permisos del cliente ni afirmaciones de confirmación. Revalida contra
-el catálogo justo antes del envío. No ejecuta acciones confirmables (KEFA-017).
+ el catálogo justo antes del envío. Las acciones confirmables solo se envían
+ por la ruta que primero consume una confirmación persistida del usuario.
 """
 
 import os
@@ -24,7 +25,12 @@ def is_dispatch_enabled():
     return os.getenv("KEFA_N8N_EXECUTION_ENABLED", "false").strip().lower() == "true"
 
 
-def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
+def _dispatch_prepared_call(
+    prepared_call,
+    *,
+    granted_permissions=None,
+    confirmed=False,
+):
     """Envía una sola acción validada; nunca considera aceptada = completada.
 
     Solo el servidor debe suministrar granted_permissions. No recibe confirmed,
@@ -44,8 +50,9 @@ def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
     if tool is None:
         raise DispatchRejectedError("Herramienta desconocida.")
 
-    # La confirmación se gestiona en otra ruta; no aceptar confirmed=True aquí.
-    if tool.get("risk", {}).get("requires_confirmation"):
+    # La entrada pública siempre usa confirmed=False. Solo la ruta de
+    # confirmación validada por el servidor puede usar confirmed=True.
+    if tool.get("risk", {}).get("requires_confirmation") and not confirmed:
         raise DispatchRejectedError(
             "Acción sensible: requiere flujo confirmado independiente."
         )
@@ -56,7 +63,7 @@ def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
             name,
             parameters,
             granted_permissions=granted_permissions,
-            confirmed=False,
+            confirmed=confirmed,
         )
     except ToolCatalogError as exc:
         raise DispatchRejectedError(
@@ -79,3 +86,21 @@ def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
         "http_status": response.get("http_status"),
         "response": response.get("response"),
     }
+
+
+def dispatch_prepared_call(prepared_call, *, granted_permissions=None):
+    """Dispatch an action that does not require user confirmation."""
+    return _dispatch_prepared_call(
+        prepared_call,
+        granted_permissions=granted_permissions,
+        confirmed=False,
+    )
+
+
+def dispatch_confirmed_call(prepared_call, *, granted_permissions=None):
+    """Dispatch a sensitive action after the persistent store consumed consent."""
+    return _dispatch_prepared_call(
+        prepared_call,
+        granted_permissions=granted_permissions,
+        confirmed=True,
+    )

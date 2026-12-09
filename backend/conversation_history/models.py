@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Conversation(models.Model):
@@ -86,4 +87,41 @@ class ToolExecution(models.Model):
         indexes = [
             models.Index(fields=("user", "-created_at"), name="tool_user_created_idx"),
             models.Index(fields=("conversation", "-created_at"), name="tool_conv_created_idx"),
+        ]
+
+
+class PendingConfirmation(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendiente"
+        CONFIRMED = "confirmed", "Confirmada"
+        REJECTED = "rejected", "Rechazada"
+        CANCELLED = "cancelled", "Cancelada"
+        EXPIRED = "expired", "Vencida"
+
+    request_id = models.CharField(max_length=36, primary_key=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="pending_confirmations",
+    )
+    tool_name = models.CharField(max_length=120)
+    parameters = models.JSONField()
+    risk_level = models.CharField(max_length=32)
+    message = models.TextField()
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    decided_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(
+                fields=("user", "status", "expires_at"),
+                name="confirm_user_state_exp_idx",
+            ),
         ]

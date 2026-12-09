@@ -19,6 +19,7 @@ from rest_framework.response import Response
 
 from .models import TelegramAccount, TelegramLinkToken
 from .telegram_client import TelegramClientError, send_message
+from .assistant import process_linked_telegram_message
 from conversation_history.telegram import record_linked_telegram_turn
 
 
@@ -208,12 +209,29 @@ def telegram_webhook(request):
             "del código generado desde KEFA."
         )
 
-    # Respuesta temporal para otros mensajes.
+    # Las instrucciones de un usuario vinculado se procesan con su identidad KEFA.
     else:
-        reply = (
-            "Tu mensaje fue recibido correctamente "
-            "por el backend de KEFA AI."
-        )
+        linked_account = None
+        if (
+            isinstance(telegram_user, dict)
+            and type(telegram_user.get("id")) is int
+        ):
+            linked_account = TelegramAccount.objects.select_related("user").filter(
+                telegram_user_id=telegram_user["id"],
+                chat_id=chat_id,
+            ).first()
+
+        if linked_account is not None:
+            reply = process_linked_telegram_message(linked_account, text)
+        elif text.split(maxsplit=1)[0].split("@", 1)[0].lower() in (
+            "/confirmar", "/rechazar", "/cancelar"
+        ):
+            reply = "Vincula tu cuenta KEFA antes de responder confirmaciones."
+        else:
+            reply = (
+                "Tu mensaje fue recibido correctamente "
+                "por el backend de KEFA AI."
+            )
 
     try:
         send_message(chat_id, reply)
