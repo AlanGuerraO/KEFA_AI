@@ -23,7 +23,7 @@ def _parse_response_body(response_body):
         return response_body
 
 
-def execute_n8n_tool(prepared_call):
+def execute_n8n_tool(prepared_call, *, user_id=None):
     """
     Envía a n8n una llamada previamente validada
     mediante prepare_tool_call().
@@ -47,6 +47,9 @@ def execute_n8n_tool(prepared_call):
     ):
         raise ValueError("La llamada preparada no es válida para n8n")
 
+    if not isinstance(user_id, (str, int)) or not str(user_id).isdigit():
+        raise ValueError("El identificador KEFA del usuario es obligatorio")
+
     webhook_url = os.environ["N8N_WEBHOOK_URL"]
     username = os.environ["N8N_BASIC_AUTH_USER"]
     password_file = os.environ["N8N_BASIC_AUTH_PASSWORD_FILE"]
@@ -65,6 +68,7 @@ def execute_n8n_tool(prepared_call):
     payload = json.dumps({
         "tool": tool,
         "parameters": parameters,
+        "user_id": str(user_id),
     }).encode("utf-8")
 
     request = Request(

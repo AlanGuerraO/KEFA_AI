@@ -50,6 +50,8 @@ INSTALLED_APPS = [
     "corsheaders",
     'users',
     'telegram_api',
+    'conversation_history',
+    'google_api',
     'rest_framework',
     'django.contrib.admin',
     'django.contrib.auth',
@@ -153,6 +155,10 @@ MAILERS = {
 }
 
 AUTH_USER_MODEL = "users.User"
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "")
+GOOGLE_TOKEN_ENCRYPTION_KEY = os.getenv("GOOGLE_TOKEN_ENCRYPTION_KEY", "")
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
