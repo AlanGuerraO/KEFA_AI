@@ -18,12 +18,14 @@ from tool_catalog.n8n_client import N8NClientError
 from orchestrator.confirmation_store import confirmation_store
 from orchestrator.user_permissions import get_kefa_permissions
 from orchestrator.automatic_intent import allows_automatic_creation
+from conversation_history.decorators import persist_tool_call
 
 logger = logging.getLogger(__name__)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+@persist_tool_call
 def tool_calling(request):
     mensaje = request.data.get("mensaje")
 
