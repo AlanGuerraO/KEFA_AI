@@ -10,6 +10,8 @@ from orchestrator.confirmed_action import (
 from orchestrator.decision_flow import DecisionType
 from orchestrator.n8n_dispatch import (
     DispatchDisabledError,
+    GoogleAccountNotLinkedError,
+    DuplicateActionSuppressedError,
     DispatchRejectedError,
     dispatch_prepared_call,
     is_dispatch_enabled,
@@ -54,6 +56,7 @@ def _dispatch(user, payload, permissions):
         result = dispatch_prepared_call(
             payload,
             granted_permissions=permissions,
+            user_id=str(user.pk),
         )
         _record_execution(user, tool_name, result, status=result.get("status", "accepted"))
         return result
@@ -109,6 +112,8 @@ def _handle_confirmation_command(user, text, permissions):
         )
     except InvalidConfirmationError:
         return "La confirmación ya se utilizó, venció o no pertenece a tu cuenta."
+    except GoogleAccountNotLinkedError:
+        return "Primero vincula tu cuenta de Google desde KEFA para ejecutar esta acción."
     except (PermissionError, ToolCatalogError):
         return "Tu cuenta KEFA no tiene permiso para esta acción."
     except DispatchDisabledError:
@@ -169,11 +174,19 @@ def process_linked_telegram_message(account, text):
 
     try:
         result = _dispatch(user, payload, permissions)
+    except DuplicateActionSuppressedError:
+        return "La misma tarea o evento ya se está procesando; no lo repetí para evitar un duplicado."
+    except GoogleAccountNotLinkedError:
+        return "Primero vincula tu cuenta de Google desde KEFA para crear tareas o eventos."
     except DispatchDisabledError:
         return "La ejecución está deshabilitada en el servidor."
     except (DispatchRejectedError, N8NClientError, OSError, KeyError, ValueError):
         return "No se pudo verificar la ejecución. Revisa la actividad antes de volver a intentarlo."
 
+    if result.get("duplicate"):
+        if result.get("external_id"):
+            return f"No lo dupliqué. Ya existía con ID: {result['external_id']}"
+        return "No lo dupliqué; n8n ya había aceptado esta solicitud recientemente."
     if result.get("status") == "verified":
         return f"Acción completada. ID externo: {result.get('external_id')}"
     return "La acción fue aceptada por n8n; todavía no hay un resultado externo verificado."

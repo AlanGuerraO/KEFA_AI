@@ -13,6 +13,8 @@ from orchestrator.n8n_dispatch import (
     dispatch_prepared_call,
     DispatchRejectedError,
     DispatchDisabledError,
+    GoogleAccountNotLinkedError,
+    DuplicateActionSuppressedError,
 )
 from tool_catalog.n8n_client import N8NClientError
 from tool_catalog.errors import ToolCatalogError
@@ -180,11 +182,22 @@ def tool_calling(request):
         entrega = dispatch_prepared_call(
             propuesta.get("payload"),
             granted_permissions=granted_permissions,
+            user_id=str(request.user.pk),
         )
     except DispatchDisabledError:
         return Response(
             {"error": "La ejecución en n8n está deshabilitada."},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except DuplicateActionSuppressedError:
+        return Response(
+            {"error": "Esta acción ya se está procesando o su resultado es incierto; no se repitió."},
+            status=status.HTTP_409_CONFLICT,
+        )
+    except GoogleAccountNotLinkedError:
+        return Response(
+            {"error": "Vincula una cuenta de Google antes de ejecutar tareas o eventos."},
+            status=status.HTTP_409_CONFLICT,
         )
     except DispatchRejectedError:
         return Response(
@@ -209,6 +222,8 @@ def tool_calling(request):
     resultados[0]["response"] = entrega.get("response")
     if entrega.get("external_id"):
         resultados[0]["external_id"] = entrega["external_id"]
+    if entrega.get("duplicate"):
+        resultados[0]["duplicate"] = True
 
     return Response({"resultados": resultados})
 
@@ -298,6 +313,11 @@ def confirmar_accion(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
+    except GoogleAccountNotLinkedError:
+        return Response(
+            {"error": "Vincula una cuenta de Google antes de ejecutar esta acción."},
+            status=status.HTTP_409_CONFLICT,
+        )
     except DispatchRejectedError:
         return Response(
             {"error": "Acción rechazada por las validaciones del servidor."},
