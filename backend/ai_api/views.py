@@ -207,6 +207,8 @@ def tool_calling(request):
     resultados[0]["status"] = entrega["status"]
     resultados[0]["http_status"] = entrega["http_status"]
     resultados[0]["response"] = entrega.get("response")
+    if entrega.get("external_id"):
+        resultados[0]["external_id"] = entrega["external_id"]
 
     return Response({"resultados": resultados})
 
