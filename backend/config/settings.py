@@ -49,6 +49,7 @@ CORS_ALLOWED_ORIGINS = [
 INSTALLED_APPS = [
     "corsheaders",
     'users',
+    'telegram_api',
     'rest_framework',
     'django.contrib.admin',
     'django.contrib.auth',
