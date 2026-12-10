@@ -25,6 +25,8 @@ GOOGLE_SCOPES = (
     "profile",
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/tasks",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.send",
 )
 OAUTH_STATE_TTL = timedelta(minutes=10)
 
@@ -162,9 +164,13 @@ def complete_authorization(raw_state, code):
     required_google_scopes = {
         "https://www.googleapis.com/auth/calendar.events",
         "https://www.googleapis.com/auth/tasks",
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.send",
     }
-    if scope_value and not required_google_scopes.issubset(scopes):
-        raise GoogleOAuthError("Required Google Calendar and Tasks permissions were not granted.")
+    if not required_google_scopes.issubset(scopes):
+        raise GoogleOAuthError(
+            "Required Google Calendar, Tasks, and Gmail permissions were not granted."
+        )
 
     refresh_token = tokens.get("refresh_token")
     if not isinstance(refresh_token, str) or not refresh_token:

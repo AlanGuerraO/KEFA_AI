@@ -6,7 +6,7 @@ bajo demanda para n8n y no se guardan en KEFA.
 
 ## Preparación
 
-1. En Google Cloud habilita Google Calendar API y Google Tasks API.
+1. En Google Cloud habilita Google Calendar API, Google Tasks API y Gmail API. La app solicita permisos Gmail de lectura y envío (gmail.readonly, gmail.send).
 2. Configura un cliente OAuth de tipo aplicación web y agrega como URI de
    redirección exacta el valor de `GOOGLE_REDIRECT_URI`.
 3. Configura `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`
@@ -30,6 +30,6 @@ bajo demanda para n8n y no se guardan en KEFA.
   Basic Auth de n8n; recibe `user_id` y entrega un access token corto.
 
 La solicitud OAuth usa `state`, PKCE y acceso offline, con scopes para identidad,
-Calendar events y Google Tasks. El flujo de n8n asociado está en
+Calendar events, Google Tasks y Gmail (lectura y envío). El flujo de n8n asociado está en
 `n8n/workflows/kefa_calendar_tasks.json`; configura en su nodo de token la misma
 credencial Basic Auth del webhook, como se indica en `n8n/README.md`.
