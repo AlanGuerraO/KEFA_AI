@@ -87,8 +87,32 @@ class GoogleOAuthTests(TestCase):
         self.assertEqual(params["response_type"], ["code"])
         self.assertEqual(params["access_type"], ["offline"])
         self.assertEqual(params["code_challenge_method"], ["S256"])
+        self.assertIn("https://www.googleapis.com/auth/gmail.readonly", params["scope"][0].split())
+        self.assertIn("https://www.googleapis.com/auth/gmail.send", params["scope"][0].split())
         self.assertEqual(state_record.state_hash, hashlib.sha256(params["state"][0].encode()).hexdigest())
         self.assertNotIn(params["state"][0], state_record.state_hash)
+
+    @patch("google_api.oauth._post_form")
+    @patch("google_api.oauth._get_json")
+    def test_oauth_rejects_missing_gmail_permissions(self, userinfo, token_exchange):
+        state, _ = self._authorization_state()
+        token_exchange.return_value = {
+            "access_token": "access",
+            "refresh_token": "refresh",
+            "scope": "openid email profile "
+                     "https://www.googleapis.com/auth/calendar.events "
+                     "https://www.googleapis.com/auth/tasks",
+        }
+        userinfo.return_value = {
+            "sub": "subject-without-gmail",
+            "email": "no-gmail@example.com",
+            "email_verified": True,
+        }
+
+        with self.assertRaises(GoogleOAuthError):
+            complete_authorization(state, "code")
+
+        self.assertFalse(GoogleAccount.objects.filter(user=self.user).exists())
 
     @patch("google_api.oauth._post_form")
     @patch("google_api.oauth._get_json")
