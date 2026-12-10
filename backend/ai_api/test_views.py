@@ -210,8 +210,15 @@ class TestToolCallingEndpoint(SimpleTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("error", response.data)
 
-    def test_confirmacion_no_habilita_ejecucion(self):
+    @patch("orchestrator.n8n_dispatch.dispatch_confirmed_call")
+    @patch("orchestrator.n8n_dispatch.is_dispatch_enabled", return_value=False)
+    @patch("ai_api.views.confirmation_store")
+    def test_confirmacion_no_habilita_ejecucion(self, store_mock, enabled, dispatch):
         from ai_api.views import confirmar_accion
+        store_mock.get_for_user.return_value = type("Solicitud", (), {
+            "tool_name": "calendar.delete_event",
+            "parameters": {"event_id": "evento_123"},
+        })()
 
         request = APIRequestFactory().post(
             self.confirmacion_url,
@@ -226,10 +233,28 @@ class TestToolCallingEndpoint(SimpleTestCase):
 
         response = confirmar_accion(request)
 
-        # La confirmacion aun no esta habilitada.
-        # No debe ejecutar operaciones sensibles.
-        self.assertEqual(response.status_code, 501)
+        # La ejecución debe estar habilitada antes de consumir el permiso.
+        self.assertEqual(response.status_code, 503)
         self.assertIn("error", response.data)
+        store_mock.get_for_user.assert_called_once_with("solicitud_prueba_123", "1")
+        store_mock.consume.assert_not_called()
+        dispatch.assert_not_called()
+
+    @patch("orchestrator.n8n_dispatch.dispatch_confirmed_call")
+    @patch("ai_api.views.confirmation_store")
+    def test_confirmacion_inexistente_no_ejecuta(self, store_mock, dispatch):
+        from ai_api.views import confirmar_accion
+        store_mock.get_for_user.return_value = None
+        request = APIRequestFactory().post(
+            self.confirmacion_url,
+            {"request_id": "solicitud_inexistente", "respuesta": "confirmar"},
+            format="json",
+        )
+        force_authenticate(request, user=self.crear_usuario())
+        response = confirmar_accion(request)
+        self.assertEqual(response.status_code, 400)
+        store_mock.consume.assert_not_called()
+        dispatch.assert_not_called()
 
 
 
@@ -243,7 +268,7 @@ class TestToolCallingEndpoint(SimpleTestCase):
             "parameters": {"event_id": "evento_123"},
         })()
 
-        store_mock.get.return_value = solicitud
+        store_mock.get_for_user.return_value = solicitud
         store_mock.consume.return_value = solicitud
 
         request = APIRequestFactory().post(
@@ -265,6 +290,7 @@ class TestToolCallingEndpoint(SimpleTestCase):
             "1",
             tool_name="calendar.delete_event",
             parameters={"event_id": "evento_123"},
+            decision="cancelled",
         )
 
     @patch("ai_api.views.confirmation_store")
@@ -276,7 +302,7 @@ class TestToolCallingEndpoint(SimpleTestCase):
             "parameters": {"event_id": "evento_123"},
         })()
 
-        store_mock.get.return_value = solicitud
+        store_mock.get_for_user.return_value = None
         store_mock.consume.return_value = None
 
         request = APIRequestFactory().post(
@@ -292,7 +318,7 @@ class TestToolCallingEndpoint(SimpleTestCase):
         response = confirmar_accion(request)
 
         self.assertEqual(response.status_code, 400)
-        store_mock.consume.assert_called_once()
+        store_mock.consume.assert_not_called()
 
     @patch("ai_api.views.confirmation_store")
     def test_cancelacion_no_reutilizable(self, store_mock):
@@ -303,7 +329,7 @@ class TestToolCallingEndpoint(SimpleTestCase):
             "parameters": {"event_id": "evento_123"},
         })()
 
-        store_mock.get.return_value = solicitud
+        store_mock.get_for_user.return_value = solicitud
         store_mock.consume.side_effect = [solicitud, None]
 
         def enviar_cancelacion():

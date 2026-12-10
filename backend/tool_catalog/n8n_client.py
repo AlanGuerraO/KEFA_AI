@@ -1,4 +1,3 @@
-
 import base64
 import json
 import os
@@ -23,7 +22,7 @@ def _parse_response_body(response_body):
         return response_body
 
 
-def execute_n8n_tool(prepared_call):
+def execute_n8n_tool(prepared_call, *, user_id=None, request_id=None):
     """
     Envía a n8n una llamada previamente validada
     mediante prepare_tool_call().
@@ -47,7 +46,9 @@ def execute_n8n_tool(prepared_call):
     ):
         raise ValueError("La llamada preparada no es válida para n8n")
 
-    # Seleccionar el webhook correspondiente.
+    if not isinstance(user_id, (str, int)) or not str(user_id).isdigit():
+        raise ValueError("El identificador KEFA del usuario es obligatorio")
+
     if tool in (
         "gmail.list_emails",
         "gmail.search_emails",
@@ -57,8 +58,6 @@ def execute_n8n_tool(prepared_call):
         webhook_url = os.environ["N8N_GMAIL_WEBHOOK_URL"]
     else:
         webhook_url = os.environ["N8N_WEBHOOK_URL"]
-
-    # Obtener las credenciales de autenticación.
     username = os.environ["N8N_BASIC_AUTH_USER"]
     password_file = os.environ["N8N_BASIC_AUTH_PASSWORD_FILE"]
 
@@ -73,10 +72,12 @@ def execute_n8n_tool(prepared_call):
         f"{username}:{password}".encode("utf-8")
     ).decode("ascii")
 
-    payload = json.dumps({
-        "tool": tool,
-        "parameters": parameters,
-    }).encode("utf-8")
+    body = {"tool": tool, "parameters": parameters, "user_id": str(user_id)}
+    if request_id is not None:
+        if tool != "gmail.send_email" or not isinstance(request_id, str) or not request_id or len(request_id) > 36:
+            raise ValueError("Identificador de confirmación inválido.")
+        body["request_id"] = request_id
+    payload = json.dumps(body).encode("utf-8")
 
     request = Request(
         webhook_url,

@@ -1,4 +1,3 @@
-
 """KEFA-017: obtención segura de permisos del usuario."""
 
 from django.contrib.auth.models import AnonymousUser
@@ -33,6 +32,7 @@ KEFA_PERMISSION_MAP = {
     "users.kefa_tasks_write": "tasks:write",
     "users.kefa_notion_read": "notion:read",
     "users.kefa_notion_write": "notion:write",
+    "users.kefa_gmail_send": "gmail:send",
 }
 
 
@@ -51,4 +51,3 @@ def get_kefa_permissions(user):
         in KEFA_PERMISSION_MAP.items()
         if django_permission in django_permissions
     })
-

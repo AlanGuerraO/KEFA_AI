@@ -78,9 +78,32 @@ class KEFA183EndpointTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['resultados'][0]['status'], 'accepted')
         sender.assert_called_once_with(bridge.return_value.procesar.return_value[0]['payload'],
-                                       granted_permissions=['tasks:write'])
+                                       granted_permissions=['tasks:write'],
+                                       user_id='1')
         bridge.return_value.procesar.assert_called_once_with(
             'Crea tarea', granted_permissions=['tasks:write'], confirmed=False, user_id='1')
+
+    @patch('ai_api.views.dispatch_prepared_call')
+    @patch('ai_api.views.is_dispatch_enabled', return_value=True)
+    @patch('ai_api.views.ToolCallingBridge')
+    def test_returns_google_task_id_from_n8n(self, bridge, enabled, sender):
+        bridge.return_value.procesar.return_value = [{
+            'decision': OrchestratorDecision(DecisionType.EXECUTE, 'tasks.create'),
+            'status': 'prepared',
+            'payload': {'tool': 'tasks.create', 'parameters': {'title': 'Compra'}},
+        }]
+        sender.return_value = {
+            'status': 'verified',
+            'http_status': 200,
+            'response': {'id': 'google-task-456'},
+            'external_id': 'google-task-456',
+        }
+
+        response = self.post({'mensaje': 'Crea una tarea', 'ejecutar': True})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['resultados'][0]['status'], 'verified')
+        self.assertEqual(response.data['resultados'][0]['external_id'], 'google-task-456')
 
     @patch('ai_api.views.dispatch_prepared_call')
     @patch('ai_api.views.is_dispatch_enabled', return_value=True)
