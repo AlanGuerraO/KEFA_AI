@@ -2,19 +2,31 @@
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from django.test import SimpleTestCase
+from django.contrib.auth import get_user_model
+from django.test import TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from ai_api.views import confirmar_accion
 from orchestrator.confirmation_request import ConfirmationRequest
 from orchestrator.confirmation_store import confirmation_store
 from tool_catalog.errors import ValidationError
+from tool_catalog.registry import prepare_tool_call
+from google_api.models import GoogleAccount
 
 
-class GmailConfirmationEndpointTests(SimpleTestCase):
+class GmailConfirmationEndpointTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            username="gmail-confirmation-user", email="gmail-confirmation@example.invalid",
+        )
+        cls.other_user = User.objects.create_user(
+            username="gmail-other-user", email="gmail-other@example.invalid",
+        )
+
     def setUp(self):
         self.factory = APIRequestFactory()
-        self.user = Mock(pk=1, is_authenticated=True, is_active=True)
         self.params = {"to": "test@example.invalid", "subject": "Prueba", "body": "Hola"}
         self.pending = self.make_request()
         self.sender = Mock(return_value={"status": "accepted", "response": "interno"})
@@ -28,11 +40,12 @@ class GmailConfirmationEndpointTests(SimpleTestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def make_request(self, tool="gmail.send_email"):
+    def make_request(self, tool="gmail.send_email", parameters=None):
         pending = ConfirmationRequest(request_id=str(uuid4()), tool_name=tool,
-                                      parameters=self.params.copy(), risk_level="high", message="Confirmar")
-        confirmation_store.save(pending, user_id="1")
-        self.addCleanup(confirmation_store.remove, pending.request_id)
+                                      parameters=(self.params if parameters is None else parameters).copy(),
+                                      risk_level="high", message="Confirmar")
+        confirmation_store.save(pending, user_id=str(self.user.pk))
+        # TestCase revierte las filas al terminar cada prueba.
         return pending
 
     @staticmethod
@@ -53,13 +66,13 @@ class GmailConfirmationEndpointTests(SimpleTestCase):
         self.assertEqual(result.data, {"status": "accepted", "request_id": self.pending.request_id})
         self.prepare.assert_called_once_with("gmail.send_email", self.params,
                                              granted_permissions=["gmail:send"], confirmed=True)
-        self.sender.assert_called_once_with(user_id="1", request_id=self.pending.request_id,
+        self.sender.assert_called_once_with(user_id=str(self.user.pk), request_id=self.pending.request_id,
                                             payload=self.prepare_fake("gmail.send_email", self.params))
         self.assertEqual(self.post().status_code, 400)
         self.assertEqual(self.sender.call_count, 1)
 
     def test_wrong_user(self):
-        other = Mock(pk=2, is_authenticated=True, is_active=True)
+        other = self.other_user
         self.assertEqual(self.post(user=other).status_code, 400)
         self.assertEqual(self.post("cancelar", user=other).status_code, 400)
         self.assertIsNotNone(confirmation_store.get(self.pending.request_id))
@@ -104,8 +117,29 @@ class GmailConfirmationEndpointTests(SimpleTestCase):
         self.sender.assert_called_once()
 
     def test_other_sensitive_tool_stays_disabled(self):
-        other = self.make_request("tasks.delete")
-        self.assertEqual(self.post(pending=other).status_code, 501)
+        other = self.make_request("calendar.delete_event", {"event_id": "event-test"})
+        with patch("orchestrator.n8n_dispatch.is_dispatch_enabled", return_value=False), \
+                patch("orchestrator.n8n_dispatch.execute_n8n_tool") as execute:
+            self.assertEqual(self.post(pending=other).status_code, 503)
+            execute.assert_not_called()
+        self.assertIsNotNone(confirmation_store.get(other.request_id))
+        self.sender.assert_not_called()
+        self.prepare.assert_not_called()
+
+    def test_gmail_permission_does_not_authorize_calendar(self):
+        other = self.make_request("calendar.delete_event", {"event_id": "event-test"})
+        GoogleAccount.objects.create(
+            user=self.user, google_subject="gmail-test-google-subject",
+            email="gmail-test-google@example.invalid",
+            refresh_token_encrypted="test-ciphertext", scopes=[],
+        )
+        # Usar el catalogo real para comprobar la separacion de permisos.
+        self.prepare.side_effect = prepare_tool_call
+        with patch("orchestrator.n8n_dispatch.is_dispatch_enabled", return_value=True), \
+                patch("orchestrator.n8n_dispatch.execute_n8n_tool") as execute:
+            self.assertEqual(self.post(pending=other).status_code, 403)
+            execute.assert_not_called()
+        self.assertIsNotNone(confirmation_store.get(other.request_id))
         self.sender.assert_not_called()
 
     def test_ambiguous_response_does_not_execute(self):

@@ -1,4 +1,3 @@
-
 """KEFA-017: preparación segura de acciones confirmadas."""
 
 from tool_catalog.registry import prepare_tool_call
@@ -38,7 +37,7 @@ def prepare_confirmed_action(
             "Se requieren permisos validados por el servidor."
         )
 
-    solicitud = confirmation_store.get(request_id)
+    solicitud = confirmation_store.get_for_user(request_id, user_id)
 
     if solicitud is None:
         raise InvalidConfirmationError(
@@ -113,12 +112,57 @@ def resolve_gmail_confirmation(
         )
         return {"status": "prepared", "payload": payload}
 
-    solicitud = confirmation_store.get(request_id)
+    solicitud = confirmation_store.get_for_user(request_id, user_id)
     if solicitud is None or solicitud.tool_name != tool:
         raise InvalidConfirmationError("Confirmación no válida.")
     consumida = confirmation_store.consume(
-        request_id, user_id, tool_name=tool, parameters=solicitud.parameters
+        request_id, user_id, tool_name=tool, parameters=solicitud.parameters,
+        decision="rejected" if decision == "rechazar" else "cancelled",
     )
     if consumida is None:
         raise InvalidConfirmationError("Confirmación no autorizada o vencida.")
     return {"status": "cancelled"}
+
+
+def execute_confirmed_action(
+    request_id: str,
+    user_id: str,
+    granted_permissions=None,
+):
+    """Consume persisted consent, then dispatch through the trusted n8n path."""
+    from orchestrator.n8n_dispatch import (
+        DispatchDisabledError,
+        dispatch_confirmed_call,
+        is_dispatch_enabled,
+    )
+
+    if not is_dispatch_enabled():
+        raise DispatchDisabledError("La ejecución en n8n está deshabilitada.")
+
+    pending = confirmation_store.get_for_user(request_id, user_id)
+    if pending is None:
+        raise InvalidConfirmationError("Solicitud inexistente o vencida.")
+    if pending.tool_name == "gmail.send_email":
+        from orchestrator.gmail_confirmation_dispatch import dispatch_gmail_confirmation
+        return dispatch_gmail_confirmation(
+            request_id, user_id, granted_permissions=granted_permissions,
+        )
+    if pending.tool_name.startswith(("calendar.", "tasks.")):
+        from google_api.models import GoogleAccount
+        from orchestrator.n8n_dispatch import GoogleAccountNotLinkedError
+
+        if not GoogleAccount.objects.filter(user_id=user_id).exists():
+            raise GoogleAccountNotLinkedError(
+                "El usuario no tiene una cuenta Google vinculada."
+            )
+
+    payload = prepare_confirmed_action(
+        request_id,
+        user_id,
+        granted_permissions=granted_permissions,
+    )
+    return dispatch_confirmed_call(
+        payload,
+        granted_permissions=granted_permissions,
+        user_id=user_id,
+    )

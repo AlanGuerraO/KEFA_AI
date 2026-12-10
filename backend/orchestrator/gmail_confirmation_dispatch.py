@@ -3,10 +3,10 @@
 from orchestrator.confirmed_action import (
     InvalidConfirmationError, resolve_gmail_confirmation,
 )
-from orchestrator.n8n_dispatch import DispatchDisabledError, is_dispatch_enabled
+from orchestrator.n8n_dispatch import (DispatchDisabledError, DispatchRejectedError, is_dispatch_enabled)
 
 
-class GmailDeliveryUncertainError(Exception):
+class GmailDeliveryUncertainError(DispatchRejectedError):
     """No se puede asegurar si la operación llegó al proveedor."""
 
 
