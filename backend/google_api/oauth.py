@@ -19,12 +19,15 @@ AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/userinfo"
 REVOCATION_ENDPOINT = "https://oauth2.googleapis.com/revoke"
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+
 GOOGLE_SCOPES = (
     "openid",
     "email",
     "profile",
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/tasks",
+    GMAIL_SEND_SCOPE,
 )
 OAUTH_STATE_TTL = timedelta(minutes=10)
 
@@ -96,11 +99,14 @@ def create_authorization_url(user):
         code_verifier_encrypted=encrypted_verifier,
         expires_at=timezone.now() + OAUTH_STATE_TTL,
     )
+    from orchestrator.user_permissions import get_kefa_permissions
+    scopes = tuple(scope for scope in GOOGLE_SCOPES if scope != GMAIL_SEND_SCOPE
+                   or "gmail:send" in get_kefa_permissions(user))
     query = urlencode({
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope": " ".join(GOOGLE_SCOPES),
+        "scope": " ".join(scopes),
         "access_type": "offline",
         "include_granted_scopes": "true",
         "prompt": "consent",
@@ -170,6 +176,8 @@ def complete_authorization(raw_state, code):
     if not isinstance(refresh_token, str) or not refresh_token:
         try:
             existing = GoogleAccount.objects.get(user=user, google_subject=subject)
+            if GMAIL_SEND_SCOPE in scopes and GMAIL_SEND_SCOPE not in existing.scopes:
+                raise GoogleOAuthError("Restart account linking to grant offline Gmail access.")
             refresh_token = decrypt_secret(existing.refresh_token_encrypted)
         except GoogleAccount.DoesNotExist as exc:
             raise GoogleOAuthError("Google did not grant offline access. Restart account linking.") from exc
@@ -197,11 +205,15 @@ def complete_authorization(raw_state, code):
     return account
 
 
-def issue_access_token(user_id):
+def issue_access_token(user_id, *, required_scope=None, expected_subject=None):
     try:
         account = GoogleAccount.objects.get(user_id=user_id)
     except GoogleAccount.DoesNotExist as exc:
         raise GoogleOAuthError("No Google account is linked to this KEFA user.") from exc
+    if required_scope and (not isinstance(account.scopes, list) or required_scope not in account.scopes):
+        raise GoogleOAuthError("Required Google permission was not granted.")
+    if expected_subject is not None and account.google_subject != expected_subject:
+        raise GoogleOAuthError("The linked Google account changed.")
     client_id, client_secret, _ = _configuration()
     refresh_token = decrypt_secret(account.refresh_token_encrypted)
     tokens = _post_form(TOKEN_ENDPOINT, {
@@ -213,6 +225,10 @@ def issue_access_token(user_id):
     access_token = tokens.get("access_token")
     if not isinstance(access_token, str) or not access_token:
         raise GoogleOAuthError("Google could not refresh the linked account.")
+    if required_scope and "scope" in tokens:
+        granted = tokens["scope"]
+        if not isinstance(granted, str) or required_scope not in granted.split():
+            raise GoogleOAuthError("Required Google permission was not granted on refresh.")
     return access_token, tokens.get("expires_in", 3600), account
 
 

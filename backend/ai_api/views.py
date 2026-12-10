@@ -330,11 +330,16 @@ def confirmar_accion(request):
                 {"error": "Solicitud inválida, vencida o no autorizada."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        except GoogleAccountNotLinkedError:
+            return Response({"error": "Vincula Google y concede el permiso de envío Gmail."}, status=409)
         except GmailDeliveryUncertainError:
             return Response(
                 {"error": "No se pudo confirmar la entrega. Verifica antes de reintentar."},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+        if entrega["status"] == "verified":
+            return Response({"status": "verified", "request_id": request_id,
+                             "external_id": entrega["external_id"]}, status=200)
         return Response(
             {"status": entrega["status"], "request_id": request_id},
             status=status.HTTP_202_ACCEPTED,

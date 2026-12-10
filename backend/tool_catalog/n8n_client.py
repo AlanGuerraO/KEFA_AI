@@ -22,7 +22,7 @@ def _parse_response_body(response_body):
         return response_body
 
 
-def execute_n8n_tool(prepared_call, *, user_id=None):
+def execute_n8n_tool(prepared_call, *, user_id=None, request_id=None):
     """
     Envía a n8n una llamada previamente validada
     mediante prepare_tool_call().
@@ -72,11 +72,12 @@ def execute_n8n_tool(prepared_call, *, user_id=None):
         f"{username}:{password}".encode("utf-8")
     ).decode("ascii")
 
-    payload = json.dumps({
-        "tool": tool,
-        "parameters": parameters,
-        "user_id": str(user_id),
-    }).encode("utf-8")
+    body = {"tool": tool, "parameters": parameters, "user_id": str(user_id)}
+    if request_id is not None:
+        if tool != "gmail.send_email" or not isinstance(request_id, str) or not request_id or len(request_id) > 36:
+            raise ValueError("Identificador de confirmación inválido.")
+        body["request_id"] = request_id
+    payload = json.dumps(body).encode("utf-8")
 
     request = Request(
         webhook_url,
