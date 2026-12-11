@@ -1,5 +1,5 @@
 {
-  "name": "KEFA AI - Google Calendar y Tasks",
+  "name": "KEFA AI - Google Calendar y Tasks por usuario",
   "nodes": [
     {
       "parameters": {
@@ -11,51 +11,29 @@
       },
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.1,
-      "position": [
-        0,
-        0
-      ],
+      "position": [0, 0],
       "id": "948e662b-56cd-460b-815f-9efa5e84d2b8",
       "name": "Webhook",
       "webhookId": "kefa-calendar-tasks"
     },
     {
       "parameters": {
-        "calendar": {
-          "__rl": true,
-          "value": "kefaia149544@gmail.com",
-          "mode": "list",
-          "cachedResultName": "kefaia149544@gmail.com"
-        },
-        "start": "={{ $json.body.parameters.start }}",
-        "end": "={{ $json.body.parameters.end }}",
-        "additionalFields": {
-          "summary": "={{ $json.body.parameters.title }}"
+        "method": "POST",
+        "url": "http://backend:8000/api/google/internal/access-token/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { user_id: $('Webhook').item.json.body.user_id } }}",
+        "options": {
+          "response": {"response": {"responseFormat": "json"}}
         }
       },
-      "type": "n8n-nodes-base.googleCalendar",
-      "typeVersion": 1.3,
-      "position": [
-        368,
-        -144
-      ],
-      "id": "77c08523-0df5-4ae0-a0a4-f874ad279716",
-      "name": "Create an event"
-    },
-    {
-      "parameters": {
-        "task": "MTMwNjU1Njc1MDQyMDA0MTQ3OTY6MDow",
-        "title": "={{ $json.body.parameters.title }}",
-        "additionalFields": {}
-      },
-      "type": "n8n-nodes-base.googleTasks",
-      "typeVersion": 1,
-      "position": [
-        384,
-        144
-      ],
-      "id": "7f776ee1-0de6-42f4-9236-fbd24f4295d7",
-      "name": "Create a task"
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "id": "5c684662-75e9-4d5e-a217-f68b90c94f7e",
+      "name": "Get linked Google access token"
     },
     {
       "parameters": {
@@ -63,46 +41,15 @@
           "values": [
             {
               "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 3
-                },
-                "conditions": [
-                  {
-                    "leftValue": "={{ $json.body.tool }}",
-                    "rightValue": "calendar.create_event",
-                    "operator": {
-                      "type": "string",
-                      "operation": "equals"
-                    },
-                    "id": "af5087f7-69a7-4b5c-8db5-44a3f7f261be"
-                  }
-                ],
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $('Webhook').item.json.body.tool }}", "rightValue": "calendar.create_event", "operator": {"type": "string", "operation": "equals"}, "id": "af5087f7-69a7-4b5c-8db5-44a3f7f261be"}],
                 "combinator": "and"
               }
             },
             {
               "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 3
-                },
-                "conditions": [
-                  {
-                    "id": "02582e65-057e-481a-8576-5722012a7191",
-                    "leftValue": "={{ $json.body.tool }}",
-                    "rightValue": "tasks.create",
-                    "operator": {
-                      "type": "string",
-                      "operation": "equals",
-                      "name": "filter.operator.equals"
-                    }
-                  }
-                ],
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $('Webhook').item.json.body.tool }}", "rightValue": "tasks.create", "operator": {"type": "string", "operation": "equals"}, "id": "02582e65-057e-481a-8576-5722012a7191"}],
                 "combinator": "and"
               }
             }
@@ -112,59 +59,61 @@
       },
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.4,
-      "position": [
-        176,
-        0
-      ],
+      "position": [480, 0],
       "id": "0572faa5-2cf0-4456-a019-8df614a80848",
       "name": "Switch"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+        "authentication": "none",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {"parameters": [{"name": "Authorization", "value": "={{ 'Bearer ' + $json.access_token }}"}]},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { summary: $('Webhook').item.json.body.parameters.title, start: { dateTime: $('Webhook').item.json.body.parameters.start }, end: { dateTime: $('Webhook').item.json.body.parameters.end } } }}",
+        "options": {"response": {"response": {"responseFormat": "json"}}}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [736, -144],
+      "id": "77c08523-0df5-4ae0-a0a4-f874ad279716",
+      "name": "Create an event"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://tasks.googleapis.com/tasks/v1/lists/%40default/tasks",
+        "authentication": "none",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {"parameters": [{"name": "Authorization", "value": "={{ 'Bearer ' + $json.access_token }}"}]},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { title: $('Webhook').item.json.body.parameters.title } }}",
+        "options": {"response": {"response": {"responseFormat": "json"}}}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [736, 144],
+      "id": "7f776ee1-0de6-42f4-9236-fbd24f4295d7",
+      "name": "Create a task"
     }
   ],
   "connections": {
-    "Webhook": {
-      "main": [
-        [
-          {
-            "node": "Switch",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Create an event": {
-      "main": [
-        []
-      ]
-    },
-    "Create a task": {
-      "main": [
-        []
-      ]
-    },
-    "Switch": {
-      "main": [
-        [
-          {
-            "node": "Create an event",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Create a task",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
+    "Webhook": {"main": [[{"node": "Get linked Google access token", "type": "main", "index": 0}]]},
+    "Get linked Google access token": {"main": [[{"node": "Switch", "type": "main", "index": 0}]]},
+    "Switch": {"main": [[{"node": "Create an event", "type": "main", "index": 0}], [{"node": "Create a task", "type": "main", "index": 0}]]}
   },
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "binaryMode": "separate"
+    "binaryMode": "separate",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
   },
   "nodeGroups": [],
   "tags": []

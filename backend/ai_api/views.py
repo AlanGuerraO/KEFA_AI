@@ -13,17 +13,26 @@ from orchestrator.n8n_dispatch import (
     dispatch_prepared_call,
     DispatchRejectedError,
     DispatchDisabledError,
+    GoogleAccountNotLinkedError,
+    DuplicateActionSuppressedError,
 )
 from tool_catalog.n8n_client import N8NClientError
+from tool_catalog.errors import ToolCatalogError
 from orchestrator.confirmation_store import confirmation_store
+from orchestrator.confirmed_action import (
+    InvalidConfirmationError,
+    execute_confirmed_action,
+)
 from orchestrator.user_permissions import get_kefa_permissions
 from orchestrator.automatic_intent import allows_automatic_creation
+from conversation_history.decorators import persist_tool_call
 
 logger = logging.getLogger(__name__)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+@persist_tool_call
 def tool_calling(request):
     mensaje = request.data.get("mensaje")
 
@@ -173,11 +182,22 @@ def tool_calling(request):
         entrega = dispatch_prepared_call(
             propuesta.get("payload"),
             granted_permissions=granted_permissions,
+            user_id=str(request.user.pk),
         )
     except DispatchDisabledError:
         return Response(
             {"error": "La ejecución en n8n está deshabilitada."},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except DuplicateActionSuppressedError:
+        return Response(
+            {"error": "Esta acción ya se está procesando o su resultado es incierto; no se repitió."},
+            status=status.HTTP_409_CONFLICT,
+        )
+    except GoogleAccountNotLinkedError:
+        return Response(
+            {"error": "Vincula una cuenta de Google antes de ejecutar tareas o eventos."},
+            status=status.HTTP_409_CONFLICT,
         )
     except DispatchRejectedError:
         return Response(
@@ -200,6 +220,10 @@ def tool_calling(request):
     resultados[0]["status"] = entrega["status"]
     resultados[0]["http_status"] = entrega["http_status"]
     resultados[0]["response"] = entrega.get("response")
+    if entrega.get("external_id"):
+        resultados[0]["external_id"] = entrega["external_id"]
+    if entrega.get("duplicate"):
+        resultados[0]["duplicate"] = True
 
     return Response({"resultados": resultados})
 
@@ -234,7 +258,7 @@ def confirmar_accion(request):
     user_id = str(request.user.pk)
 
     if respuesta in ("rechazar", "cancelar"):
-        solicitud = confirmation_store.get(request_id)
+        solicitud = confirmation_store.get_for_user(request_id, user_id)
 
         if solicitud is None:
             return Response(
@@ -242,11 +266,13 @@ def confirmar_accion(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        decision = "rejected" if respuesta == "rechazar" else "cancelled"
         consumida = confirmation_store.consume(
             request_id,
             user_id,
             tool_name=solicitud.tool_name,
             parameters=solicitud.parameters,
+            decision=decision,
         )
 
         if consumida is None:
@@ -258,18 +284,56 @@ def confirmar_accion(request):
         return Response(
             {
                 "status": "cancelled",
+                "decision": respuesta,
                 "request_id": request_id,
             },
             status=status.HTTP_200_OK,
         )
 
+    granted_permissions = get_kefa_permissions(request.user)
+    try:
+        result = execute_confirmed_action(
+            request_id,
+            user_id,
+            granted_permissions=granted_permissions,
+        )
+    except DispatchDisabledError:
+        return Response(
+            {"error": "La ejecución en n8n está deshabilitada."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except InvalidConfirmationError:
+        return Response(
+            {"error": "Solicitud inválida, vencida o no autorizada."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except (PermissionError, ToolCatalogError):
+        return Response(
+            {"error": "La acción no está autorizada."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    except GoogleAccountNotLinkedError:
+        return Response(
+            {"error": "Vincula una cuenta de Google antes de ejecutar esta acción."},
+            status=status.HTTP_409_CONFLICT,
+        )
+    except DispatchRejectedError:
+        return Response(
+            {"error": "Acción rechazada por las validaciones del servidor."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    except (N8NClientError, OSError, KeyError, ValueError):
+        return Response(
+            {"error": "No se pudo confirmar el resultado de n8n."},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+
     return Response(
         {
-            "error": (
-                "La confirmación aún no está habilitada. "
-                "Falta validar y preparar la operación "
-                "original de forma segura."
-            )
-        },
-        status=status.HTTP_501_NOT_IMPLEMENTED,
+            "status": result["status"],
+            "request_id": request_id,
+            "http_status": result.get("http_status"),
+            "response": result.get("response"),
+        }
     )
