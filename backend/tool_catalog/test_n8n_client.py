@@ -165,7 +165,7 @@ class N8NClientTests(unittest.TestCase):
         }
 
         with patch.dict("os.environ", self.environment):
-            result = execute_n8n_tool(prepared_call)
+            result = execute_n8n_tool(prepared_call, user_id="42")
 
         request = mock_urlopen.call_args.args[0]
 
