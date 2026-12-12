@@ -1,4 +1,5 @@
 import logging
+import os
 
 from conversation_history.models import Conversation, ToolExecution
 from orchestrator.automatic_intent import allows_automatic_creation
@@ -17,6 +18,7 @@ from orchestrator.n8n_dispatch import (
     is_dispatch_enabled,
 )
 from orchestrator.tool_calling_bridge import ToolCallingBridge
+from services.tool_calling_service import ToolCallingService
 from orchestrator.user_permissions import get_kefa_permissions
 from tool_catalog.n8n_client import N8NClientError
 from tool_catalog.errors import ToolCatalogError
@@ -139,7 +141,12 @@ def process_linked_telegram_message(account, text):
         return _handle_confirmation_command(user, normalized, permissions)
 
     try:
-        decisions = ToolCallingBridge().procesar(
+        if (os.getenv("KEFA_GMAIL_SEND_PROPOSALS_ENABLED", "false").strip().lower() == "true"
+                and "gmail:send" in permissions):
+            bridge = ToolCallingBridge(ToolCallingService(gmail_send_proposals=True))
+        else:
+            bridge = ToolCallingBridge()
+        decisions = bridge.procesar(
             normalized,
             granted_permissions=permissions,
             confirmed=False,
