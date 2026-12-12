@@ -344,7 +344,7 @@
         "genericAuthType": "httpBasicAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ $('Validate Gmail Request').first().json.tool === 'gmail.send_email' ? { user_id: $('Validate Gmail Request').first().json.user_id, tool: 'gmail.send_email', request_id: $('Validate Gmail Request').first().json.request_id, parameters: $('Validate Gmail Request').first().json.parameters } : { user_id: $('Validate Gmail Request').first().json.user_id } }}",
+        "jsonBody": "={{ JSON.stringify(\n  $('Validate Gmail Request').first().json.tool === 'gmail.send_email'\n    ? {\n        user_id: $('Validate Gmail Request').first().json.user_id,\n        tool: 'gmail.send_email',\n        request_id: $('Validate Gmail Request').first().json.request_id,\n        parameters: $('Validate Gmail Request').first().json.parameters\n      }\n    : {\n        user_id: $('Validate Gmail Request').first().json.user_id\n      }\n) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
