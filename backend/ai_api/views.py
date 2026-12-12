@@ -1,4 +1,5 @@
 import logging
+import os
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -7,6 +8,7 @@ from rest_framework.response import Response
 
 from config.gemini_client import GeminiAPIError
 from orchestrator.tool_calling_bridge import ToolCallingBridge
+from services.tool_calling_service import ToolCallingService
 from orchestrator.decision_flow import DecisionType
 from orchestrator.n8n_dispatch import (
     is_dispatch_enabled,
@@ -25,6 +27,7 @@ from orchestrator.confirmed_action import (
 )
 from orchestrator.user_permissions import get_kefa_permissions
 from orchestrator.automatic_intent import allows_automatic_creation
+from orchestrator.gmail_confirmation_dispatch import GmailDeliveryUncertainError
 from conversation_history.decorators import persist_tool_call
 
 logger = logging.getLogger(__name__)
@@ -50,8 +53,12 @@ def tool_calling(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    bridge = ToolCallingBridge()
     granted_permissions = get_kefa_permissions(request.user)
+    if (os.getenv("KEFA_GMAIL_SEND_PROPOSALS_ENABLED", "false").strip().lower() == "true"
+            and "gmail:send" in granted_permissions):
+        bridge = ToolCallingBridge(ToolCallingService(gmail_send_proposals=True))
+    else:
+        bridge = ToolCallingBridge()
 
     try:
         decisiones = bridge.procesar(
@@ -307,6 +314,8 @@ def confirmar_accion(request):
             {"error": "Solicitud inválida, vencida o no autorizada."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    except GmailDeliveryUncertainError:
+        return Response({"error": "No se pudo confirmar la entrega. Verifica antes de reintentar."}, status=502)
     except (PermissionError, ToolCatalogError):
         return Response(
             {"error": "La acción no está autorizada."},
@@ -335,5 +344,6 @@ def confirmar_accion(request):
             "request_id": request_id,
             "http_status": result.get("http_status"),
             "response": result.get("response"),
+            **({"external_id": result["external_id"]} if result.get("external_id") else {}),
         }
     )

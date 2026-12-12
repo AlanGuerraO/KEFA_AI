@@ -33,6 +33,7 @@ KEFA_PERMISSION_MAP = {
     "users.kefa_tasks_write": "tasks:write",
     "users.kefa_notion_read": "notion:read",
     "users.kefa_notion_write": "notion:write",
+    "users.kefa_gmail_send": "gmail:send",
 }
 
 
