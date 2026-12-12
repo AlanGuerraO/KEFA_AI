@@ -1,4 +1,3 @@
-
 from django.contrib.auth.models import AbstractUser
 
 
@@ -11,4 +10,5 @@ class User(AbstractUser):
             ("kefa_tasks_write", "KEFA: modificar tareas"),
             ("kefa_notion_read", "KEFA: consultar Notion"),
             ("kefa_notion_write", "KEFA: modificar Notion"),
+            ('kefa_gmail_send', 'KEFA: enviar correos Gmail'),
         ]

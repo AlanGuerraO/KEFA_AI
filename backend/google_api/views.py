@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from google_api.crypto import TokenEncryptionError
 from google_api.models import GoogleAccount
 from google_api.oauth import (
+    GMAIL_SEND_SCOPE,
     GoogleAccountAlreadyLinked,
     GoogleOAuthError,
     complete_authorization,
@@ -95,6 +96,8 @@ def _valid_n8n_authorization(request):
         provided = base64.b64decode(header[6:], validate=True).decode("utf-8")
     except (ValueError, UnicodeDecodeError):
         return False
+    if not expected_password:
+        return False
     expected = f"{expected_user}:{expected_password}"
     return hmac.compare_digest(provided, expected)
 
@@ -109,6 +112,25 @@ def internal_google_access_token(request):
     user_id = request.data.get("user_id")
     if not isinstance(user_id, (str, int)) or not str(user_id).isdigit():
         return Response({"error": "Usuario inválido."}, status=status.HTTP_400_BAD_REQUEST)
+    tool = request.data.get("tool")
+    if tool == "gmail.send_email":
+        from orchestrator.gmail_delivery import GmailAuthorizationError, claim_gmail_delivery
+        try:
+            request_id = request.data.get("request_id")
+            parameters = request.data.get("parameters")
+            subject = claim_gmail_delivery(request_id, str(user_id), parameters)
+            token, expires_in, account = issue_access_token(
+                str(user_id), required_scope=GMAIL_SEND_SCOPE, expected_subject=subject,
+            )
+        except (GmailAuthorizationError, GoogleOAuthError, TokenEncryptionError):
+            return Response({"error": "Entrega Gmail no autorizada o no disponible."}, status=403)
+        response = Response({"access_token": token, "expires_in": expires_in,
+                             "gmail_authorized": True, "request_id": request_id,
+                             "parameters": parameters})
+        response["Cache-Control"] = "no-store"
+        return response
+    if tool is not None or "request_id" in request.data or "parameters" in request.data:
+        return Response({"error": "Solicitud interna inválida."}, status=400)
     try:
         token, expires_in, account = issue_access_token(str(user_id))
     except (GoogleOAuthError, TokenEncryptionError):

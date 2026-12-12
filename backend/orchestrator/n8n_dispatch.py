@@ -88,6 +88,9 @@ def _dispatch_prepared_call(
     if tool is None:
         raise DispatchRejectedError("Herramienta desconocida.")
 
+    if name == "gmail.send_email":
+        raise DispatchRejectedError("Gmail requiere el despachador de confirmación dedicado.")
+
     if name.startswith(("calendar.", "tasks.")):
         if not isinstance(user_id, (str, int)) or not str(user_id).isdigit():
             raise DispatchRejectedError("Se requiere la identidad KEFA del usuario.")

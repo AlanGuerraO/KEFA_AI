@@ -23,7 +23,7 @@ def _parse_response_body(response_body):
         return response_body
 
 
-def execute_n8n_tool(prepared_call, *, user_id=None):
+def execute_n8n_tool(prepared_call, *, user_id=None, request_id=None):
     """
     Envía a n8n una llamada previamente validada
     mediante prepare_tool_call().
@@ -50,6 +50,18 @@ def execute_n8n_tool(prepared_call, *, user_id=None):
     if not isinstance(user_id, (str, int)) or not str(user_id).isdigit():
         raise ValueError("El identificador KEFA del usuario es obligatorio")
 
+    body = {"tool": tool, "parameters": parameters, "user_id": str(user_id)}
+    if tool == "gmail.send_email":
+        from uuid import UUID
+        try:
+            if not isinstance(request_id, str) or str(UUID(request_id)) != request_id:
+                raise ValueError("Identificador de confirmación inválido.")
+        except (ValueError, AttributeError) as exc:
+            raise ValueError("Gmail requiere un request_id válido.") from exc
+        body["request_id"] = request_id
+    elif request_id is not None:
+        raise ValueError("Identificador de confirmación no aplicable.")
+
     # Gmail conserva su webhook; Calendar y Tasks usan el workflow con token por usuario.
     if tool in (
         "gmail.list_emails",
@@ -75,11 +87,7 @@ def execute_n8n_tool(prepared_call, *, user_id=None):
         f"{username}:{password}".encode("utf-8")
     ).decode("ascii")
 
-    payload = json.dumps({
-        "tool": tool,
-        "parameters": parameters,
-        "user_id": str(user_id),
-    }).encode("utf-8")
+    payload = json.dumps(body).encode("utf-8")
 
     request = Request(
         webhook_url,

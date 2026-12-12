@@ -165,7 +165,7 @@ class N8NClientTests(unittest.TestCase):
         }
 
         with patch.dict("os.environ", self.environment):
-            result = execute_n8n_tool(prepared_call, user_id="42")
+            result = execute_n8n_tool(prepared_call, user_id="42", request_id="e6d12e26-3181-4e77-8e6d-0f156473f234" if tool == "gmail.send_email" else None)
 
         request = mock_urlopen.call_args.args[0]
 
