@@ -42,6 +42,7 @@ class N8NDispatchTests(unittest.TestCase):
 
         result = dispatch_prepared_call(
             self.call,
+            user_id="user-1",
             granted_permissions=["tasks:write"],
         )
 
@@ -61,6 +62,7 @@ class N8NDispatchTests(unittest.TestCase):
         with self.assertRaises(DispatchRejectedError):
             dispatch_prepared_call(
                 self.call,
+                user_id="user-1",
                 granted_permissions=[],
             )
 
@@ -73,6 +75,7 @@ class N8NDispatchTests(unittest.TestCase):
         with self.assertRaises(DispatchRejectedError):
             dispatch_prepared_call(
                 self.call,
+                user_id="user-1",
                 granted_permissions=["tasks:write"],
             )
 
@@ -88,6 +91,7 @@ class N8NDispatchTests(unittest.TestCase):
         with self.assertRaises(DispatchRejectedError):
             dispatch_prepared_call(
                 self.call,
+                user_id="user-1",
                 granted_permissions=["tasks:write"],
             )
 
@@ -101,6 +105,7 @@ class N8NDispatchTests(unittest.TestCase):
                     "tool": "shell.run",
                     "parameters": {},
                 },
+                user_id="user-1",
                 granted_permissions=["tasks:write"],
             )
 
@@ -121,6 +126,7 @@ class N8NDispatchTests(unittest.TestCase):
 
         dispatch_prepared_call(
             self.call,
+            user_id="user-1",
             granted_permissions=["tasks:write"],
         )
 
@@ -144,6 +150,7 @@ class N8NDispatchTests(unittest.TestCase):
             with self.assertRaises(DispatchDisabledError):
                 dispatch_prepared_call(
                     self.call,
+                    user_id="user-1",
                     granted_permissions=["tasks:write"],
                 )
 
@@ -156,6 +163,7 @@ class N8NDispatchTests(unittest.TestCase):
         with self.assertRaises(DispatchRejectedError):
             dispatch_prepared_call(
                 self.call,
+                user_id="user-1",
                 granted_permissions=["tasks:write"],
             )
 

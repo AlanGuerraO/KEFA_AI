@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "corsheaders",
     'users',
     'telegram_api',
+    'ai_api',
     'rest_framework',
     'django.contrib.admin',
     'django.contrib.auth',

@@ -23,7 +23,7 @@ def _parse_response_body(response_body):
         return response_body
 
 
-def execute_n8n_tool(prepared_call):
+def execute_n8n_tool(prepared_call, *, user_id):
     """
     Envía a n8n una llamada previamente validada
     mediante prepare_tool_call().
@@ -31,6 +31,9 @@ def execute_n8n_tool(prepared_call):
     Una respuesta HTTP exitosa significa que n8n recibió
     la solicitud, no necesariamente que terminó la ejecución.
     """
+
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ValueError("El ID de usuario es obligatorio")
 
     if not isinstance(prepared_call, dict):
         raise ValueError("La llamada preparada debe ser un diccionario")
@@ -63,6 +66,7 @@ def execute_n8n_tool(prepared_call):
     ).decode("ascii")
 
     payload = json.dumps({
+        "user_id": user_id,
         "tool": tool,
         "parameters": parameters,
     }).encode("utf-8")

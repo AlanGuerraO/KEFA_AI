@@ -1,5 +1,6 @@
 
 import unittest
+import json
 from unittest.mock import patch, MagicMock
 from urllib.error import HTTPError, URLError
 
@@ -42,13 +43,13 @@ class N8NClientTests(unittest.TestCase):
             "os.environ",
             self.environment,
         ):
-            result = execute_n8n_tool(self.call)
+            result = execute_n8n_tool(self.call, user_id="user-1")
 
         return result, mock_urlopen
 
     def test_rejects_invalid_call(self):
         with self.assertRaises(ValueError):
-            execute_n8n_tool({"tool": "tasks.create"})
+            execute_n8n_tool({"tool": "tasks.create"}, user_id="user-1")
 
     def test_successful_json_response(self):
         result, mock_urlopen = self.execute_with_response(
@@ -62,6 +63,11 @@ class N8NClientTests(unittest.TestCase):
             {"message": "Workflow was started"},
         )
         mock_urlopen.assert_called_once()
+
+        request = mock_urlopen.call_args.args[0]
+        sent_payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(sent_payload["user_id"], "user-1")
+        self.assertEqual(sent_payload["tool"], "tasks.create")
 
     def test_successful_text_response(self):
         result, _ = self.execute_with_response(
@@ -96,7 +102,7 @@ class N8NClientTests(unittest.TestCase):
 
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="user-1")
 
     @patch("tool_catalog.n8n_client.urlopen")
     @patch(
@@ -108,7 +114,7 @@ class N8NClientTests(unittest.TestCase):
 
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="user-1")
 
     @patch("tool_catalog.n8n_client.urlopen")
     @patch(
@@ -122,7 +128,7 @@ class N8NClientTests(unittest.TestCase):
 
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(TimeoutError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="user-1")
 
     @patch(
         "pathlib.Path.read_text",
@@ -131,12 +137,12 @@ class N8NClientTests(unittest.TestCase):
     def test_empty_password(self, mock_secret):
         with patch.dict("os.environ", self.environment):
             with self.assertRaises(N8NClientError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="user-1")
 
     def test_missing_environment_variable(self):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(KeyError):
-                execute_n8n_tool(self.call)
+                execute_n8n_tool(self.call, user_id="user-1")
 
 
 if __name__ == "__main__":

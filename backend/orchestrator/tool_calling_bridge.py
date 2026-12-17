@@ -6,7 +6,6 @@ from orchestrator.decision_flow import (
     DecisionType,
     OrchestratorDecision,
 )
-
 from orchestrator.missing_parameters import clarification_for
 from orchestrator.confirmation_request import create_confirmation_request
 from orchestrator.confirmation_store import confirmation_store
@@ -20,17 +19,24 @@ class ToolCallingBridge:
             else ToolCallingService()
         )
 
-    
-   
-    def responder_con_contexto(self, mensaje, *, history, user_id, conversation_id):
-        """Entrada de consulta para un historial autorizado por el backend.
+    def responder_con_contexto(
+        self,
+        mensaje,
+        *,
+        history,
+        user_id,
+        conversation_id,
+    ):
+        """Consulta usando un historial autorizado por el backend.
 
-        No llama a Tool Calling ni crea solicitudes de confirmación.
+        No ejecuta herramientas ni crea solicitudes de confirmación.
         """
         from orchestrator.conversational_memory import ConversationalMemory
 
         return ConversationalMemory().respond(
-            mensaje, history=history, user_id=user_id,
+            mensaje,
+            history=history,
+            user_id=user_id,
             conversation_id=conversation_id,
         )
 
@@ -40,26 +46,42 @@ class ToolCallingBridge:
         granted_permissions=None,
         confirmed=False,
         user_id=None,
+        history=None,
     ):
+        """Procesa una instrucción y transmite el historial al modelo."""
+
         resultados = self.tool_service.procesar(
             mensaje,
             granted_permissions=granted_permissions,
             confirmed=confirmed,
+            history=history,
         )
 
-        # Do not prepare any action or confirmation when clarification is needed.
+        # No preparar acciones cuando se necesitan aclaraciones.
         questions = []
+
         for resultado in resultados:
-            if resultado.get("type") == "error" and resultado.get("code") == "ValidationError":
+            if (
+                resultado.get("type") == "error"
+                and resultado.get("code") == "ValidationError"
+            ):
                 question = clarification_for(
-                    resultado.get("tool"), resultado.get("parameters"), granted_permissions
+                    resultado.get("tool"),
+                    resultado.get("parameters"),
+                    granted_permissions,
                 )
+
                 if question and question not in questions:
                     questions.append(question)
+
         if questions:
             message = " ".join(questions)
+
             return [{
-                "decision": OrchestratorDecision(decision=DecisionType.RESPOND, reason=message),
+                "decision": OrchestratorDecision(
+                    decision=DecisionType.RESPOND,
+                    reason=message,
+                ),
                 "status": "response",
                 "message": message,
             }]
@@ -69,7 +91,6 @@ class ToolCallingBridge:
         for resultado in resultados:
 
             if resultado["type"] == "text":
-                # Antes se descartaban respuestas como saludos o aclaraciones.
                 decisiones.append({
                     "decision": OrchestratorDecision(
                         decision=DecisionType.RESPOND,
@@ -93,22 +114,27 @@ class ToolCallingBridge:
                     "status": "prepared",
                 })
 
-           
             elif resultado["type"] == "error":
                 code = resultado.get("code")
                 tool_name = resultado.get("tool")
                 parameters = resultado.get("parameters")
 
+                solicitud = None
 
                 if code == "ConfirmationRequiredError":
                     if not isinstance(user_id, str) or not user_id.strip():
                         raise ValueError(
-                            "Se requiere un usuario autenticado para solicitar confirmación."
+                            "Se requiere un usuario autenticado "
+                            "para solicitar confirmación."
                         )
-                    
-                    if not isinstance(tool_name, str) or not isinstance(parameters, dict):
+
+                    if (
+                        not isinstance(tool_name, str)
+                        or not isinstance(parameters, dict)
+                    ):
                         raise ValueError(
-                            "La solicitud de confirmación no contiene datos válidos."
+                            "La solicitud de confirmación "
+                            "no contiene datos válidos."
                         )
 
                     solicitud = create_confirmation_request(
@@ -121,7 +147,6 @@ class ToolCallingBridge:
                         user_id=user_id,
                     )
 
-
                 decision_type = (
                     DecisionType.REQUEST_CONFIRMATION
                     if code == "ConfirmationRequiredError"
@@ -130,17 +155,21 @@ class ToolCallingBridge:
 
                 request_id = (
                     solicitud.request_id
-                    if code == "ConfirmationRequiredError"
-                     else None
+                    if solicitud is not None
+                    else None
                 )
 
                 decisiones.append({
                     "decision": OrchestratorDecision(
                         decision=decision_type,
-                        tool_name=resultado.get("tool"),
+                        tool_name=tool_name,
                         reason=(
-                            solicitud.message if code == "ConfirmationRequiredError"
-                            else resultado.get("message", "Error de Tool Calling.")
+                            solicitud.message
+                            if solicitud is not None
+                            else resultado.get(
+                                "message",
+                                "Error de Tool Calling.",
+                            )
                         ),
                     ),
                     "status": "not_prepared",
