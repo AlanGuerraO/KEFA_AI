@@ -1,5 +1,5 @@
 import unittest
-from orchestrator.automatic_intent import allows_automatic_creation
+from orchestrator.automatic_intent import allows_automatic_creation, classify_intent
 
 
 class AutomaticIntentTests(unittest.TestCase):
@@ -33,3 +33,32 @@ class AutomaticIntentTests(unittest.TestCase):
         self.assertFalse(allows_automatic_creation('Agenda un evento', 'tasks.create'))
         self.assertFalse(allows_automatic_creation('Crea una tarea y un evento', 'calendar.create_event'))
         self.assertFalse(allows_automatic_creation('Elimina mi tarea', 'tasks.delete'))
+
+    def test_intent_categories(self):
+        cases = {
+            '¿Qué es una base de datos?': 'conversation',
+            '¿Puedes explicar cómo puedo crear una tarea?': 'conversation',
+            'Recuérdame comprar leche mañana': 'task',
+            'Agenda una reunión mañana a las 10': 'event',
+            'Agenda mañana a las 10': 'event',
+            'Busca los correos de Eric': 'email',
+            'Envía un correo a Kevin': 'email',
+            'Crea algo mañana': 'ambiguous',
+            'Crea una tarea y un evento': 'ambiguous',
+            'Crea una tarea pero no crees otra': 'ambiguous',
+        }
+        for prompt, expected in cases.items():
+            with self.subTest(prompt=prompt):
+                self.assertEqual(classify_intent(prompt), expected)
+
+    def test_wrong_model_proposal_is_blocked(self):
+        for prompt, tool in (
+            ('Recuérdame comprar leche', 'calendar.create_event'),
+            ('Agenda mañana a las 10', 'tasks.create'),
+            ('Crea algo mañana', 'tasks.create'),
+            ('Busca los correos de Eric', 'tasks.create'),
+            ('Envía un correo a Kevin', 'gmail.send_email'),
+            ('Crea una tarea pero no crees otra', 'tasks.create'),
+        ):
+            with self.subTest(prompt=prompt, tool=tool):
+                self.assertFalse(allows_automatic_creation(prompt, tool))
