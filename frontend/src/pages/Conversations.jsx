@@ -18,7 +18,7 @@ const shortTime = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2
 const clamp = value => typeof value === 'string' ? value.slice(0, 2000) : '';
 const actionResults = entry => Array.isArray(entry.results) ? entry.results.filter(item => item && item.decision !== 'respond') : [];
 
-function AssistantResult({ entry, confirmingId, onCancelRequest }) {
+function AssistantResult({ entry, confirmingId, onCancelRequest, onConfirmRequest }) {
   const results = actionResults(entry);
   const submitted = entry.status === 'sent' || (entry.status === 'prepared' && results.some(item => item.status === 'accepted'));
   return <div className={`chat-response chat-response--${entry.status}`}>
@@ -36,8 +36,8 @@ function AssistantResult({ entry, confirmingId, onCancelRequest }) {
       return <section className="tool-result" key={`${item.request_id || item.tool || 'action'}-${index}`}>
         <div className="tool-result-head"><span className="tool-result-name"><span className="kefa-service-icon"><Icon name={meta.icon} size={18}/></span>{meta.name}</span></div>
         <p>{describeResult(item)}</p>
-        {meta.url && ['sent', 'verified', 'reported', 'uncertain'].includes(entry.status) && <a className="kefa-service-link" href={meta.url} target="_blank" rel="noreferrer">Revisar en {meta.kind === 'task' ? 'Google Tasks' : 'Google Calendar'} <Icon name="external" size={15}/></a>}
-        {requestPending && <div className="confirmation-panel"><div className="confirmation-notice"><Icon name="shield" size={18}/><div><strong>Hace falta una autorización adicional</strong><p>Por seguridad, esta operación todavía no se puede completar desde el asistente. Puedes cancelar la solicitud.</p></div></div><button type="button" className="btn btn-secondary" disabled={Boolean(confirmingId)} onClick={() => onCancelRequest(entry.id, item.request_id)}>{confirmingId === item.request_id ? 'Cancelando…' : 'Cancelar solicitud'}</button>{entry.actionErrors?.[item.request_id] && <p className="message-error" role="alert">{entry.actionErrors[item.request_id]}</p>}</div>}
+        {meta.url && ['sent', 'verified', 'reported', 'uncertain'].includes(entry.status) && <a className="kefa-service-link" href={meta.url} target="_blank" rel="noreferrer">Revisar en {meta.kind === 'email' ? 'Gmail' : meta.kind === 'task' ? 'Google Tasks' : 'Google Calendar'} <Icon name="external" size={15}/></a>}
+        {requestPending && <div className="confirmation-panel"><div className="confirmation-notice"><Icon name="shield" size={18}/><div><strong>Hace falta una autorización adicional</strong><p>Revisa los datos de la solicitud antes de autorizarla. Puedes cancelar si no estás de acuerdo.</p></div></div>{item.tool === 'gmail.send_email' && <button type="button" className="btn btn-primary" disabled={Boolean(confirmingId)} onClick={() => onConfirmRequest(entry.id, item.request_id)}>{confirmingId === item.request_id ? 'Procesando…' : 'Confirmar envío'}</button>}<button type="button" className="btn btn-secondary" disabled={Boolean(confirmingId)} onClick={() => onCancelRequest(entry.id, item.request_id)}>{confirmingId === item.request_id ? 'Cancelando…' : 'Cancelar solicitud'}</button>{entry.actionErrors?.[item.request_id] && <p className="message-error" role="alert">{entry.actionErrors[item.request_id]}</p>}</div>}
       </section>;
     })}</div>}
     {submitted && <p className="response-disclaimer"><Icon name="info" size={16}/> La solicitud fue enviada. KEFA todavía no puede confirmar automáticamente que Google la haya guardado.</p>}
@@ -87,6 +87,44 @@ export default function Conversations() {
     if (!prompt || sendingRef.current || busy || voice.listening || prompt.length > 2000) return;
     dispatch(prompt);
   }
+  async function handleConfirmRequest(entryId, requestId) {
+    if (confirmingId || sendingRef.current) return;
+    const entry = entries.find(item => item.id === entryId);
+    const pending = entry?.results?.find(item =>
+      item.request_id === requestId &&
+      item.tool === 'gmail.send_email' &&
+      item.decision === 'request_confirmation'
+    );
+    if (!pending || entry.resolvedRequests?.includes(requestId)) return;
+    if (!window.confirm(pending.reason || '¿Confirmas el envío del correo?')) return;
+
+    setConfirmingId(requestId);
+    try {
+      const response = await requestWithAuth(token =>
+        respondToConfirmation(token, requestId, 'confirmar')
+      );
+      const results = entry.results.map(item =>
+        item.request_id === requestId
+          ? { ...item, ...response, decision: 'execute' }
+          : item
+      );
+      updateEntry(entryId, {
+        ...normalizeAssistantResponse({ resultados: results }),
+        resolvedRequests: [...(entry.resolvedRequests || []), requestId],
+        actionErrors: {},
+        error: ''
+      });
+    } catch (error) {
+      updateEntry(entryId, {
+        status: 'uncertain',
+        error: 'No se pudo confirmar el envío. Revisa Gmail antes de volver a solicitarlo.',
+        resolvedRequests: [...(entry.resolvedRequests || []), requestId]
+      });
+    } finally {
+      if (mountedRef.current) setConfirmingId(null);
+    }
+  }
+
   async function handleCancelRequest(entryId, requestId) {
     if (confirmingId) return;
     setConfirmingId(requestId);
@@ -119,7 +157,7 @@ export default function Conversations() {
         <div ref={chatScrollRef} className="chat-messages" aria-live="polite" aria-relevant="additions text">
           {entries.length === 0 ? <div className="chat-welcome"><span className="chat-welcome-icon"><Icon name="sparkles" size={32}/></span><h3>Hola, ¿qué hacemos hoy?</h3><p>Pregúntame algo, crea una tarea o agenda un evento. Yo identificaré lo que necesitas, sin cambiar de modo.</p><div className="chat-example-grid">{suggestions.slice(0,2).map(item => <button type="button" key={item.title} onClick={() => useSuggestion(item)}><Icon name={item.icon} size={18}/><span>{item.title}</span><Icon name="arrow" size={15}/></button>)}</div></div> : entries.map(entry => <article key={entry.id} className="chat-exchange" id={`entry-${entry.id}`}>
             <div className="chat-user-row"><div className="chat-user-message"><span>{entry.prompt}</span><time dateTime={entry.createdAt}>{shortTime.format(new Date(entry.createdAt))}</time></div><span className="chat-user-icon"><Icon name="user" size={18}/></span></div>
-            <AssistantResult entry={entry} confirmingId={confirmingId} onCancelRequest={handleCancelRequest} />
+            <AssistantResult entry={entry} confirmingId={confirmingId} onCancelRequest={handleCancelRequest} onConfirmRequest={handleConfirmRequest} />
           </article>)}
         </div>
         <form ref={composeRef} className="chat-compose kefa-compose-final" onSubmit={handleSend}>

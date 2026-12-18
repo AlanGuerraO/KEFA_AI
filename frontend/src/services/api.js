@@ -105,3 +105,43 @@ export function respondToConfirmation(token, requestId, answer, signal) {
 export function sendAutomaticInstruction(token, message, options = {}) {
   return sendInstruction(token, message, { ...options, execute: true });
 }
+
+export function getGoogleStatus(token) {
+  return request('/api/google/status/', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function connectGoogle(token) {
+  return request('/api/google/connect/', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function unlinkGoogle(token) {
+  return request('/api/google/unlink/', {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function getTelegramStatus(token) {
+  return request('/api/telegram/status/', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function generateTelegramLinkToken(token) {
+  return request('/api/telegram/link-token/', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function unlinkTelegram(token) {
+  return request('/api/telegram/unlink/', {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
