@@ -19,6 +19,9 @@ export const RESULT_LABELS = {
 };
 
 export function actionInfo(tool) {
+  if (tool === 'gmail.send_email') {
+    return { kind: 'email', name: 'Correo de Gmail', shortName: 'Correo', icon: 'message', url: 'https://mail.google.com/' };
+  }
   if (tool === 'tasks.create' || tool?.startsWith('tasks.')) {
     return { kind: 'task', name: 'Tarea de Google Tasks', shortName: 'Tarea', icon: 'tasks', url: 'https://tasks.google.com/' };
   }
@@ -29,7 +32,10 @@ export function actionInfo(tool) {
 }
 
 export function isVerifiedExecution(result) {
-  if (!result || !['succeeded', 'executed', 'completed', 'success'].includes(result.status)) return false;
+  if (!result || !['verified', 'succeeded', 'executed', 'completed', 'success'].includes(result.status)) return false;
+  if (result.status === 'verified') {
+    return typeof result.external_id === 'string' && Boolean(result.external_id.trim());
+  }
   const data = result.execution_result || result.result || result.execution;
   return Boolean(data && typeof data === 'object' && (data.id || data.task_id || data.event_id));
 }
@@ -42,8 +48,8 @@ export function normalizeAssistantResponse(payload) {
   if (results.some(result => result.decision === 'request_confirmation')) return { status: 'confirmation', results, message };
   if (results.some(result => ['failed', 'error'].includes(result.status))) return { status: 'error', results, message };
   if (results.some(result => result.decision === 'reject')) return { status: 'rejected', results, message };
-  if (results.some(result => ['succeeded', 'executed', 'completed', 'success'].includes(result.status))) {
-    const executed = results.filter(result => ['succeeded', 'executed', 'completed', 'success'].includes(result.status));
+  if (results.some(result => ['verified', 'succeeded', 'executed', 'completed', 'success'].includes(result.status))) {
+    const executed = results.filter(result => ['verified', 'succeeded', 'executed', 'completed', 'success'].includes(result.status));
     return { status: executed.length > 0 && executed.every(isVerifiedExecution) ? 'verified' : 'reported', results, message };
   }
   if (results.some(result => ['accepted', 'queued', 'executing'].includes(result.status))) return { status: 'sent', results, message };
@@ -58,12 +64,12 @@ export function normalizeAssistantResponse(payload) {
 export function describeResult(result) {
   const { name } = actionInfo(result?.tool);
   if (result?.decision === 'respond') return result.message || 'Aquí tienes mi respuesta.';
-  if (result?.decision === 'request_confirmation') return `Para continuar con esta solicitud es necesaria una autorización adicional.`;
+  if (result?.decision === 'request_confirmation') return result.reason || 'Esta solicitud necesita autorización adicional.';
   if (result?.decision === 'reject') return result.reason || 'Esta acción no está disponible para tu cuenta.';
   if (result?.status === 'prepared') return `Entendí tu solicitud para ${name.toLowerCase()}. Aún no he realizado ningún cambio.`;
   if (['accepted', 'queued', 'executing'].includes(result?.status)) return `Tu solicitud para ${name.toLowerCase()} se envió. Abre el servicio para comprobar que se haya guardado.`;
   if (isVerifiedExecution(result)) return `El servicio devolvió un identificador para tu solicitud. Puedes revisarla en Google.`;
-  if (['executed', 'succeeded', 'completed', 'success'].includes(result?.status)) return `Se informó el resultado de la solicitud, pero falta una confirmación verificable.`;
+  if (['verified', 'executed', 'succeeded', 'completed', 'success'].includes(result?.status)) return `Se informó el resultado de la solicitud, pero falta una confirmación verificable.`;
   return result?.reason || 'No se pudo determinar el resultado. Puedes revisar tu servicio conectado.';
 }
 
@@ -72,7 +78,8 @@ export function normalizeInstructionError(error, requestedExecution = false) {
   const normalized = normalizeAssistantResponse(error?.payload);
   const uncertain = requestedExecution && (error?.code === 'NETWORK_ERROR' || error?.status === 502 || error?.name === 'AbortError');
   return {
-    status: uncertain ? 'uncertain' : 'error',
+    status: uncertain ? 'uncertain' :
+      (error?.status === 409 && normalized.status === 'confirmation' ? 'confirmation' : 'error'),
     error: error?.message || 'No fue posible completar la solicitud.',
     results: normalized.results,
     message: normalized.message,
